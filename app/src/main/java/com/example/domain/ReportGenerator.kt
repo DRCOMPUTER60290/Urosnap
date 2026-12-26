@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
@@ -12,6 +13,7 @@ import androidx.core.content.FileProvider
 import com.example.data.EntrySource
 import com.example.data.UserPreferences
 import com.example.data.VoidingEntry
+import com.example.ai.ScannedMeasurementRow
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -29,6 +31,7 @@ object ReportGenerator {
     private const val PAGE_WIDTH = 595   // A4 points at 72dpi
     private const val PAGE_HEIGHT = 842
     private const val MARGIN = 36f
+    private val DATE_CELL_REGEX = Regex("""^\d{1,2}[/\-.]\d{1,2}[/\-.]\d{2,4}$""")
 
     private fun reportsDir(context: Context): File =
         File(context.cacheDir, "reports").apply { if (!exists()) mkdirs() }
@@ -93,6 +96,96 @@ object ReportGenerator {
             out.write(buildCsvContent(entries, nightStartHour, nightEndHour).toByteArray(Charsets.UTF_8))
         }
         return file
+    }
+
+    data class CsvImportResult(
+        val entries: List<VoidingEntry>,
+        val invalidRows: Int
+    )
+
+    /**
+     * Parses a Urosnap semicolon-separated CSV backup back into VoidingEntry objects.
+     * Preserves strict null (empty cell) vs 0 ("0") semantics and French quoted notes.
+     */
+    fun parseCsvContent(rawCsv: String): CsvImportResult {
+        val cleaned = rawCsv.removePrefix("\uFEFF")
+        val lines = cleaned.lineSequence()
+            .map { it.trimEnd('\r') }
+            .filter { it.isNotBlank() }
+            .toList()
+        if (lines.isEmpty()) return CsvImportResult(emptyList(), 0)
+
+        val dataLines = if (lines.first().startsWith("Date;", ignoreCase = true)) lines.drop(1) else lines
+        val parsed = mutableListOf<VoidingEntry>()
+        var invalid = 0
+
+        for (line in dataLines) {
+            val cols = splitSemicolonCsvLine(line)
+            if (cols.size < 8) {
+                invalid++
+                continue
+            }
+            val dateStr = cols[0].trim()
+            val timeStr = cols[1].trim()
+            if (!DATE_CELL_REGEX.matches(dateStr)) {
+                invalid++
+                continue
+            }
+            val ts = ScannedMeasurementRow.parseDateTimeMillis(dateStr, timeStr, System.currentTimeMillis())
+            val sourceRaw = cols.getOrNull(12)?.trim().orEmpty()
+            val source = when {
+                sourceRaw.contains("IA", ignoreCase = true) || sourceRaw.contains("Scan", ignoreCase = true) -> EntrySource.AI_SCAN
+                sourceRaw.contains("Démo", ignoreCase = true) || sourceRaw.contains("Demo", ignoreCase = true) -> EntrySource.DEMO
+                else -> EntrySource.MANUAL
+            }
+            val uncertain = cols.getOrNull(13)?.trim()?.equals("Oui", ignoreCase = true) == true
+            parsed += VoidingEntry(
+                timestampMillis = ts,
+                fluidIntakeMl = cols.getOrNull(3)?.trim()?.toIntOrNull(),
+                drinkType = cols.getOrNull(4)?.trim()?.takeIf { it.isNotEmpty() },
+                voidedVolumeMl = cols.getOrNull(5)?.trim()?.toIntOrNull(),
+                pvrMl = cols.getOrNull(6)?.trim()?.toIntOrNull(),
+                catheterVolumeMl = cols.getOrNull(7)?.trim()?.toIntOrNull(),
+                urgency = parseFrenchBool(cols.getOrNull(8)),
+                leak = parseFrenchBool(cols.getOrNull(9)),
+                painScore = cols.getOrNull(10)?.trim()?.toIntOrNull(),
+                notes = cols.getOrNull(11)?.trim()?.takeIf { it.isNotEmpty() },
+                source = source,
+                hasUncertainty = uncertain
+            )
+        }
+        return CsvImportResult(parsed, invalid)
+    }
+
+    private fun parseFrenchBool(raw: String?): Boolean? = when (raw?.trim()?.lowercase(Locale.FRANCE)) {
+        "oui", "true", "1" -> true
+        "non", "false", "0" -> false
+        else -> null
+    }
+
+    private fun splitSemicolonCsvLine(line: String): List<String> {
+        val result = mutableListOf<String>()
+        val sb = StringBuilder()
+        var inQuotes = false
+        var i = 0
+        while (i < line.length) {
+            val ch = line[i]
+            when {
+                ch == '"' && inQuotes && i + 1 < line.length && line[i + 1] == '"' -> {
+                    sb.append('"')
+                    i++
+                }
+                ch == '"' -> inQuotes = !inQuotes
+                ch == ';' && !inQuotes -> {
+                    result += sb.toString()
+                    sb.setLength(0)
+                }
+                else -> sb.append(ch)
+            }
+            i++
+        }
+        result += sb.toString()
+        return result
     }
 
     fun generatePdfFile(
@@ -221,24 +314,45 @@ object ReportGenerator {
         }
         y += 8f
 
+        // Regularity & completeness indicator
+        val periodDays = (((stats.endMillis - stats.startMillis) / 86_400_000L) + 1L).coerceAtLeast(1L).toInt()
+        val trackedDays = stats.dailyBuckets.count { it.voidCount > 0 || it.intakeCount > 0 || it.pvrCount > 0 || it.catheterCount > 0 }
+        val regularityPct = ((trackedDays.toFloat() / periodDays.toFloat()) * 100f).roundToInt().coerceIn(0, 100)
+        val voidCompletenessPct = if (stats.totalEntries == 0) 0 else ((stats.voidedMeasureCount * 100f) / stats.totalEntries).roundToInt()
+        val pvrCompletenessPct = if (stats.totalEntries == 0) 0 else ((stats.pvrMeasureCount * 100f) / stats.totalEntries).roundToInt()
+
+        val regRect = RectF(MARGIN, y, PAGE_WIDTH - MARGIN, y + 32f)
+        canvas.drawRoundRect(regRect, 5f, 5f, Paint().apply { color = Color.rgb(240, 253, 250) })
+        canvas.drawRoundRect(regRect, 5f, 5f, Paint(borderPaint).apply { color = Color.rgb(153, 246, 228) })
+        canvas.drawText(
+            "Régularité du suivi : $trackedDays / $periodDays jour(s) actif(s) ($regularityPct %)   •   Complétude vol. uriné : $voidCompletenessPct %   •   Complétude RPM : $pvrCompletenessPct %",
+            MARGIN + 10f,
+            y + 20f,
+            Paint(bodyPaint).apply { color = Color.rgb(15, 118, 110); textSize = 8.6f }
+        )
+        y += 42f
+
         // Embedded Vector Charts
         canvas.drawText("2. Évolution graphique", MARGIN, y, headingPaint)
         y += 10f
         val chartW = (PAGE_WIDTH - 2 * MARGIN - 16f) / 2f
+        val useEvacuated = stats.catheterMeasureCount > 0
         drawPdfBarChart(
             canvas,
             RectF(MARGIN, y, MARGIN + chartW, y + 120f),
-            "Volumes urinés / jour (mL)",
-            stats.dailyBuckets.takeLast(14).map { it.label to (it.totalVoidedMl?.toFloat() ?: 0f) },
+            if (useEvacuated) "Volumes urinés + sondage / jour (mL)" else "Volumes urinés / jour (mL)",
+            stats.dailyBuckets.takeLast(14).map {
+                it.label to ((if (useEvacuated) it.totalEvacuatedMl else it.totalVoidedMl)?.toFloat() ?: 0f)
+            },
             accentBarPaint,
             borderPaint,
             smallPaint
         )
-        drawPdfBarChart(
+        drawPdfLineChart(
             canvas,
             RectF(MARGIN + chartW + 16f, y, PAGE_WIDTH - MARGIN, y + 120f),
-            "RPM moyen / jour (mL)",
-            stats.dailyBuckets.takeLast(14).map { it.label to (it.avgPvrMl?.toFloat() ?: 0f) },
+            "Tendance RPM moyen (mL)",
+            stats.dailyBuckets.takeLast(14).map { it.label to it.avgPvrMl?.toFloat() },
             tealPaint,
             borderPaint,
             smallPaint
@@ -384,6 +498,75 @@ object ReportGenerator {
             }
         }
         canvas.drawText("max ${maxVal.roundToInt()}", bounds.right - 46f, bounds.top + 14f, labelPaint)
+    }
+
+    private fun drawPdfLineChart(
+        canvas: Canvas,
+        bounds: RectF,
+        title: String,
+        items: List<Pair<String, Float?>>,
+        linePaint: Paint,
+        borderPaint: Paint,
+        labelPaint: Paint
+    ) {
+        canvas.drawRoundRect(bounds, 6f, 6f, Paint().apply { color = Color.WHITE })
+        canvas.drawRoundRect(bounds, 6f, 6f, borderPaint)
+        val tPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(30, 41, 59)
+            textSize = 8.5f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        canvas.drawText(title, bounds.left + 8f, bounds.top + 14f, tPaint)
+
+        val validValues = items.mapNotNull { it.second }
+        if (validValues.isEmpty()) {
+            canvas.drawText("Données insuffisantes", bounds.left + 12f, bounds.centerY(), labelPaint)
+            return
+        }
+
+        val maxVal = max(validValues.maxOrNull() ?: 10f, 10f) * 1.15f
+        val plotLeft = bounds.left + 14f
+        val plotRight = bounds.right - 14f
+        val plotTop = bounds.top + 28f
+        val plotBottom = bounds.bottom - 18f
+        val plotH = plotBottom - plotTop
+        val stepX = if (items.size <= 1) 0f else (plotRight - plotLeft) / (items.size - 1).toFloat()
+
+        val strokePaint = Paint(linePaint).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2.2f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        val path = Path()
+        var started = false
+        items.forEachIndexed { idx, (_, value) ->
+            if (value != null) {
+                val cx = if (items.size <= 1) (plotLeft + plotRight) / 2f else plotLeft + idx * stepX
+                val cy = plotBottom - (value / maxVal).coerceIn(0f, 1f) * plotH
+                if (!started) {
+                    path.moveTo(cx, cy)
+                    started = true
+                } else {
+                    path.lineTo(cx, cy)
+                }
+            } else {
+                started = false
+            }
+        }
+        canvas.drawPath(path, strokePaint)
+
+        items.forEachIndexed { idx, (label, value) ->
+            val cx = if (items.size <= 1) (plotLeft + plotRight) / 2f else plotLeft + idx * stepX
+            if (value != null) {
+                val cy = plotBottom - (value / maxVal).coerceIn(0f, 1f) * plotH
+                canvas.drawCircle(cx, cy, 2.5f, linePaint)
+            }
+            if (items.size <= 5 || idx == 0 || idx == items.lastIndex || idx == items.size / 2) {
+                canvas.drawText(label, cx - 9f, bounds.bottom - 6f, labelPaint)
+            }
+        }
+        canvas.drawText("max ${(validValues.maxOrNull() ?: 0f).roundToInt()}", bounds.right - 46f, bounds.top + 14f, labelPaint)
     }
 
     fun shareFile(context: Context, file: File, mimeType: String, chooserTitle: String) {

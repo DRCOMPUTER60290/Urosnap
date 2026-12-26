@@ -40,7 +40,11 @@
     <string name="dashboard_leaks">Fuites déclarées</string>
     <string name="dashboard_last_entry">Dernière mesure enregistrée</string>
     <string name="dashboard_quick_scan">Scanner une mesure</string>
+    <string name="dashboard_quick_scan_short">Scanner</string>
     <string name="dashboard_quick_manual">Saisie manuelle</string>
+    <string name="dashboard_quick_manual_short">Ajouter</string>
+    <string name="dashboard_total_catheter">Total sondé</string>
+    <string name="dashboard_avg_catheter">Moy. / sondage</string>
     <string name="dashboard_quick_assistant">Assistant Gemini</string>
     <string name="dashboard_legend_missing">« — » = non mesuré · « 0 mL » = valeur mesurée à zéro</string>
     <string name="dashboard_empty_today">Aucune mesure aujourd’hui</string>
@@ -48,7 +52,7 @@
 
     <!-- Catalog -->
     <string name="catalog_title">Catalogue mictionnel</string>
-    <string name="catalog_search_hint">Rechercher une note, boisson, date…</string>
+    <string name="catalog_search_hint">Rechercher note, boisson, date…</string>
     <string name="catalog_view_cards">Cartes</string>
     <string name="catalog_view_table">Tableau</string>
     <string name="catalog_duplicate_warning">Doublon possible détecté</string>
@@ -117,13 +121,18 @@
     <string name="profile_privacy_policy">Politique de confidentialité</string>
     <string name="profile_delete_all">Supprimer toutes mes données</string>
 
-    <!-- Notifications -->
+    <!-- Notifications & Shortcuts -->
     <string name="notif_channel_name">Rappels Urosnap</string>
     <string name="notif_channel_desc">Notifications de suivi mictionnel configurées librement par l’utilisateur</string>
+    <string name="shortcut_quick_add_short">Saisie rapide</string>
+    <string name="shortcut_quick_add_long">Enregistrer une miction</string>
 
     <!-- Lock -->
     <string name="lock_title">Urosnap est verrouillé</string>
     <string name="lock_subtitle">Saisissez votre code PIN à 4 chiffres ou utilisez votre empreinte</string>
     <string name="lock_biometric_btn">Déverrouiller par empreinte</string>
     <string name="lock_pin_error">Code PIN incorrect</string>
+    <string name="lock_biometric_title">Déverrouiller Urosnap</string>
+    <string name="lock_biometric_subtitle">Confirmez votre identité pour accéder à votre suivi</string>
+    <string name="lock_use_pin">Utiliser le code PIN</string>
 </resources>

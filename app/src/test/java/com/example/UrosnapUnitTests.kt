@@ -158,4 +158,141 @@ class UrosnapUnitTests {
         val nextDay = ReminderScheduler.computeNextDelayMillis(9, 0, emptySet(), now)
         assertEquals(23 * 3_600_000L, nextDay)
     }
+
+    @Test
+    fun reportGenerator_parseCsvRoundTripAndRejectsInvalidRows() {
+        val t1 = makeTime(0, 8, 15)
+        val t2 = makeTime(1, 23, 45)
+        val original = listOf(
+            VoidingEntry(
+                id = 1,
+                timestampMillis = t1,
+                fluidIntakeMl = 250,
+                drinkType = "Eau",
+                voidedVolumeMl = 310,
+                pvrMl = 0,
+                catheterVolumeMl = null,
+                urgency = true,
+                leak = false,
+                painScore = 2,
+                notes = "Note; avec \"guillemets\"",
+                source = EntrySource.AI_SCAN,
+                hasUncertainty = true
+            ),
+            VoidingEntry(
+                id = 2,
+                timestampMillis = t2,
+                fluidIntakeMl = null,
+                drinkType = null,
+                voidedVolumeMl = null,
+                pvrMl = 85,
+                catheterVolumeMl = 400,
+                urgency = null,
+                leak = true,
+                painScore = null,
+                notes = null,
+                source = EntrySource.MANUAL,
+                hasUncertainty = false
+            )
+        )
+        val csv = ReportGenerator.buildCsvContent(original) + "\nLIGNE_INVALIDE;99:99;Jour;;;;;;\n"
+        val result = ReportGenerator.parseCsvContent(csv)
+
+        assertEquals(1, result.invalidRows)
+        assertEquals(2, result.entries.size)
+
+        val e1 = result.entries[0]
+        assertEquals(250, e1.fluidIntakeMl)
+        assertEquals("Eau", e1.drinkType)
+        assertEquals(310, e1.voidedVolumeMl)
+        assertEquals(0, e1.pvrMl)
+        assertNull(e1.catheterVolumeMl)
+        assertEquals(true, e1.urgency)
+        assertEquals(false, e1.leak)
+        assertEquals(2, e1.painScore)
+        assertEquals("Note; avec \"guillemets\"", e1.notes)
+        assertEquals(EntrySource.AI_SCAN, e1.source)
+        assertTrue(e1.hasUncertainty)
+
+        val e2 = result.entries[1]
+        assertNull(e2.fluidIntakeMl)
+        assertNull(e2.voidedVolumeMl)
+        assertEquals(85, e2.pvrMl)
+        assertEquals(400, e2.catheterVolumeMl)
+        assertNull(e2.urgency)
+        assertEquals(true, e2.leak)
+        assertEquals(EntrySource.MANUAL, e2.source)
+        assertFalse(e2.hasUncertainty)
+    }
+
+    @Test
+    fun scannedRow_toVoidingEntry_triggersDuplicateDetection() {
+        val existingTime = makeTime(0, 14, 20)
+        val existing = listOf(
+            VoidingEntry(id = 10, timestampMillis = existingTime, voidedVolumeMl = 240, pvrMl = 50)
+        )
+        val raw = """
+            {
+              "detectedDocumentType": "Journal",
+              "isGraduatedContainer": false,
+              "readabilityStatus": "bonne",
+              "rows": [
+                {
+                  "date": "10/05/2026",
+                  "time": "14:22",
+                  "voidedVolumeMl": 240,
+                  "pvrMl": 50
+                }
+              ]
+            }
+        """.trimIndent()
+        val row = ScanJsonParser.parse(raw, ScanDocumentType.VOIDING_SHEET).rows.first()
+        val candidate = row.toVoidingEntry()
+        assertNotNull(DuplicateDetector.hasPotentialDuplicate(candidate, existing))
+    }
+
+    @Test
+    fun reminderScheduler_respectsDaysOfWeekFilter() {
+        val now = makeTime(0, 10, 0) // May 10, 2026 is a Sunday (Calendar.SUNDAY = 1)
+        val cal = Calendar.getInstance().apply { timeInMillis = now }
+        assertEquals(Calendar.SUNDAY, cal.get(Calendar.DAY_OF_WEEK))
+
+        // Only Tuesday (Calendar.TUESDAY = 3) at 09:00 -> 2 days later minus 1 hour = 47h
+        val delayMs = ReminderScheduler.computeNextDelayMillis(
+            hour = 9,
+            minute = 0,
+            daysOfWeek = setOf(Calendar.TUESDAY),
+            nowMillis = now
+        )
+        assertEquals(47 * 3_600_000L, delayMs)
+    }
+
+    @Test
+    fun statsCalculator_catheterOnlyEntriesTrackEvacuatedTotalsWithoutFakingVoided() {
+        val t1 = makeTime(0, 15, 39)
+        val t2 = makeTime(0, 15, 41)
+        val entries = listOf(
+            VoidingEntry(id = 1, timestampMillis = t1, catheterVolumeMl = 800, urgency = true, leak = true, source = EntrySource.AI_SCAN),
+            VoidingEntry(id = 2, timestampMillis = t2, catheterVolumeMl = 650, urgency = true, leak = false, source = EntrySource.AI_SCAN)
+        )
+        val stats = StatsCalculator.compute(entries, StatsCalculator.startOfDay(t1), StatsCalculator.endOfDay(t1))
+
+        assertEquals(2, stats.totalVoids)
+        assertNull(stats.totalVoidedMl)
+        assertNull(stats.avgVoidedMl)
+        assertNull(stats.avgPvrMl)
+        assertEquals(0, stats.voidedMeasureCount)
+        assertEquals(0, stats.pvrMeasureCount)
+        assertEquals(1450, stats.totalCatheterMl)
+        assertEquals(725.0, stats.avgCatheterMl ?: -1.0, 0.001)
+        assertEquals(650, stats.minCatheterMl)
+        assertEquals(800, stats.maxCatheterMl)
+        assertEquals(2, stats.catheterMeasureCount)
+        assertEquals(1450, stats.totalEvacuatedMl)
+        assertEquals(725.0, stats.avgEvacuatedMl ?: -1.0, 0.001)
+        assertEquals(2, stats.evacuatedMeasureCount)
+        assertEquals(1, stats.dailyBuckets.size)
+        assertEquals(1450, stats.dailyBuckets.first().totalCatheterMl)
+        assertEquals(1450, stats.dailyBuckets.first().totalEvacuatedMl)
+    }
 }

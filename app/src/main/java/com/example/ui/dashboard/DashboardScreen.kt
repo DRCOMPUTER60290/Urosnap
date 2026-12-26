@@ -53,6 +53,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.EntrySource
@@ -199,8 +200,16 @@ fun DashboardScreen(
                                         style = MaterialTheme.typography.displayMedium.copy(fontWeight = FontWeight.Bold),
                                         color = Color.White
                                     )
+                                    val heroVolumeSummary = when {
+                                        todayStats.voidedMeasureCount == 0 && todayStats.catheterMeasureCount > 0 ->
+                                            "Total sondé : ${StatsCalculator.formatMl(todayStats.totalCatheterMl)}"
+                                        todayStats.catheterMeasureCount > 0 ->
+                                            "Total évacué : ${StatsCalculator.formatMl(todayStats.totalEvacuatedMl)}"
+                                        else ->
+                                            "Total uriné : ${StatsCalculator.formatMl(todayStats.totalVoidedMl)}"
+                                    }
                                     Text(
-                                        text = "${todayStats.nightVoids} nocturne${if (todayStats.nightVoids > 1) "s" else ""} · Total uriné : ${StatsCalculator.formatMl(todayStats.totalVoidedMl)}",
+                                        text = "${todayStats.nightVoids} nocturne${if (todayStats.nightVoids > 1) "s" else ""} · $heroVolumeSummary",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = Color.White.copy(alpha = 0.92f)
                                     )
@@ -227,8 +236,9 @@ fun DashboardScreen(
                             ) {
                                 Button(
                                     onClick = onOpenScanner,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                                     modifier = Modifier
-                                        .weight(1.2f)
+                                        .weight(1f)
                                         .heightIn(min = 48.dp)
                                         .testTag("dashboard_scan_button"),
                                     colors = ButtonDefaults.buttonColors(
@@ -238,10 +248,16 @@ fun DashboardScreen(
                                 ) {
                                     Icon(Icons.Rounded.DocumentScanner, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text(stringResource(R.string.dashboard_quick_scan), maxLines = 1)
+                                    Text(
+                                        text = stringResource(R.string.dashboard_quick_scan_short),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                                 OutlinedButton(
                                     onClick = onOpenManualEntry,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                                     modifier = Modifier
                                         .weight(1f)
                                         .heightIn(min = 48.dp)
@@ -250,8 +266,13 @@ fun DashboardScreen(
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
                                 ) {
                                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Saisie", maxLines = 1)
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = stringResource(R.string.dashboard_quick_manual_short),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }
@@ -297,12 +318,47 @@ fun DashboardScreen(
                 }
             }
 
+            if (todayStats.catheterMeasureCount > 0 && todayStats.voidedMeasureCount == 0) {
+                item {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        MetricTile(
+                            label = stringResource(R.string.dashboard_total_catheter),
+                            value = StatsCalculator.formatMl(todayStats.totalCatheterMl),
+                            subtitle = "n = ${todayStats.catheterMeasureCount}",
+                            icon = Icons.Rounded.Opacity,
+                            tint = ext.night,
+                            containerColor = ext.nightContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        MetricTile(
+                            label = stringResource(R.string.dashboard_avg_catheter),
+                            value = StatsCalculator.formatMl(todayStats.avgCatheterMl),
+                            subtitle = "par sondage",
+                            icon = Icons.Rounded.Speed,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
             item {
+                val voidSub = if (todayStats.voidedMeasureCount == 0 && todayStats.catheterMeasureCount > 0) {
+                    "hors sondage"
+                } else {
+                    "n = ${todayStats.voidedMeasureCount}"
+                }
+                val avgVoidSub = if (todayStats.voidedMeasureCount == 0 && todayStats.catheterMeasureCount > 0) {
+                    "hors sondage"
+                } else {
+                    "par miction"
+                }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     MetricTile(
                         label = stringResource(R.string.dashboard_total_volume),
                         value = StatsCalculator.formatMl(todayStats.totalVoidedMl),
-                        subtitle = "n = ${todayStats.voidedMeasureCount}",
+                        subtitle = voidSub,
                         icon = Icons.Rounded.Opacity,
                         tint = MaterialTheme.colorScheme.primary,
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -311,12 +367,37 @@ fun DashboardScreen(
                     MetricTile(
                         label = stringResource(R.string.dashboard_avg_volume),
                         value = StatsCalculator.formatMl(todayStats.avgVoidedMl),
-                        subtitle = "par miction",
+                        subtitle = avgVoidSub,
                         icon = Icons.Rounded.Speed,
                         tint = MaterialTheme.colorScheme.secondary,
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
                         modifier = Modifier.weight(1f)
                     )
+                }
+            }
+
+            if (todayStats.catheterMeasureCount > 0 && todayStats.voidedMeasureCount > 0) {
+                item {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        MetricTile(
+                            label = stringResource(R.string.dashboard_total_catheter),
+                            value = StatsCalculator.formatMl(todayStats.totalCatheterMl),
+                            subtitle = "n = ${todayStats.catheterMeasureCount}",
+                            icon = Icons.Rounded.Opacity,
+                            tint = ext.night,
+                            containerColor = ext.nightContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        MetricTile(
+                            label = stringResource(R.string.dashboard_avg_catheter),
+                            value = StatsCalculator.formatMl(todayStats.avgCatheterMl),
+                            subtitle = "évacué : ${StatsCalculator.formatMl(todayStats.totalEvacuatedMl)}",
+                            icon = Icons.Rounded.Speed,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
 

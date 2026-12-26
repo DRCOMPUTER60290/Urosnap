@@ -7,6 +7,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,10 +30,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Palette
@@ -40,8 +44,10 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.TableView
 import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -105,12 +111,17 @@ fun ProfileScreen(
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetTextScale: (Float) -> Unit,
     onSetNightHours: (Int, Int) -> Unit,
+    onSetLanguage: (String) -> Unit,
     onSetAiConsent: (Boolean) -> Unit,
     onSetPin: (String) -> Unit,
     onDisablePin: () -> Unit,
+    onSetAutoLockDelay: (Int) -> Unit,
+    onSetHideInRecents: (Boolean) -> Unit,
     onAddReminder: (ReminderRule) -> Unit,
+    onUpdateReminder: (ReminderRule) -> Unit,
     onToggleReminder: (ReminderRule, Boolean) -> Unit,
     onDeleteReminder: (ReminderRule) -> Unit,
+    onImportEntries: (entries: List<VoidingEntry>, invalidRows: Int) -> Unit,
     onClearDemo: () -> Unit,
     onWipeAllData: () -> Unit,
     onNotify: (String) -> Unit,
@@ -128,6 +139,7 @@ fun ProfileScreen(
 
     var showPinDialog by remember { mutableStateOf(false) }
     var showReminderDialog by remember { mutableStateOf(false) }
+    var editingReminder by remember { mutableStateOf<ReminderRule?>(null) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var showWipeConfirm by remember { mutableStateOf(false) }
 
@@ -135,9 +147,36 @@ fun ProfileScreen(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
+            editingReminder = null
             showReminderDialog = true
         } else {
             onNotify("Autorisez les notifications dans les réglages pour recevoir vos rappels.")
+        }
+    }
+
+    val csvImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        isExporting = true
+        scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val raw = context.contentResolver.openInputStream(uri)?.use { stream ->
+                        stream.bufferedReader(Charsets.UTF_8).readText()
+                    }.orEmpty()
+                    ReportGenerator.parseCsvContent(raw)
+                }
+                if (result.entries.isEmpty() && result.invalidRows == 0) {
+                    onNotify("Le fichier CSV sélectionné est vide.")
+                } else {
+                    onImportEntries(result.entries, result.invalidRows)
+                }
+            } catch (ex: Exception) {
+                onNotify("Erreur import CSV : ${ex.localizedMessage}")
+            } finally {
+                isExporting = false
+            }
         }
     }
 
@@ -241,8 +280,30 @@ fun ProfileScreen(
                             Text("Export CSV", maxLines = 1)
                         }
                     }
+                    OutlinedButton(
+                        onClick = {
+                            if (isExporting) return@OutlinedButton
+                            csvImportLauncher.launch(
+                                arrayOf(
+                                    "text/csv",
+                                    "text/comma-separated-values",
+                                    "application/csv",
+                                    "text/plain"
+                                )
+                            )
+                        },
+                        enabled = !isExporting,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("profile_import_csv_button")
+                    ) {
+                        Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Importer un CSV (sauvegarde locale)", maxLines = 1)
+                    }
                     Text(
-                        "Fonctionne hors connexion. Le CSV utilise UTF-8 BOM et « ; » pour Excel.",
+                        "Fonctionne hors connexion. Le CSV utilise UTF-8 BOM et « ; » pour Excel. Les doublons probables sont ignorés à l’import.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -297,10 +358,15 @@ fun ProfileScreen(
                         Surface(
                             shape = MaterialTheme.shapes.small,
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    editingReminder = rule
+                                    showReminderDialog = true
+                                }
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(Icons.Outlined.NotificationsActive, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
@@ -312,6 +378,20 @@ fun ProfileScreen(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                    Text(
+                                        formatDaysOfWeek(rule.daysOfWeek),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        editingReminder = rule
+                                        showReminderDialog = true
+                                    },
+                                    modifier = Modifier.testTag("reminder_edit_${rule.id}")
+                                ) {
+                                    Icon(Icons.Outlined.Edit, contentDescription = "Modifier le rappel", tint = MaterialTheme.colorScheme.primary)
                                 }
                                 Switch(
                                     checked = rule.enabled,
@@ -330,6 +410,7 @@ fun ProfileScreen(
                             ) {
                                 notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                             } else {
+                                editingReminder = null
                                 showReminderDialog = true
                             }
                         },
@@ -368,6 +449,25 @@ fun ProfileScreen(
                         FilterChip(selected = prefs.nightStartHour == 23 && prefs.nightEndHour == 7, onClick = { onSetNightHours(23, 7) }, label = { Text("23h–7h") })
                         FilterChip(selected = prefs.nightStartHour == 21 && prefs.nightEndHour == 6, onClick = { onSetNightHours(21, 6) }, label = { Text("21h–6h") })
                     }
+                    HorizontalDivider(color = ext.cardBorder)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Rounded.Language, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text("Langue / Language", style = MaterialTheme.typography.labelLarge)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = prefs.appLanguage == "fr",
+                            onClick = { onSetLanguage("fr") },
+                            label = { Text("Français") },
+                            modifier = Modifier.testTag("profile_lang_fr")
+                        )
+                        FilterChip(
+                            selected = prefs.appLanguage == "en",
+                            onClick = { onSetLanguage("en") },
+                            label = { Text("English") },
+                            modifier = Modifier.testTag("profile_lang_en")
+                        )
+                    }
                 }
             }
 
@@ -396,6 +496,48 @@ fun ProfileScreen(
                                 if (enable) showPinDialog = true else onDisablePin()
                             }
                         )
+                    }
+
+                    if (prefs.pinLockEnabled) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Rounded.Timer, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                                Text("Verrouillage auto en arrière-plan", style = MaterialTheme.typography.labelLarge)
+                            }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                listOf(0 to "Immédiat", 60 to "1 min", 300 to "5 min").forEach { (seconds, label) ->
+                                    FilterChip(
+                                        selected = prefs.autoLockDelaySeconds == seconds,
+                                        onClick = { onSetAutoLockDelay(seconds) },
+                                        label = { Text(label) },
+                                        modifier = Modifier.testTag("profile_autolock_$seconds")
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Rounded.Security, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Column {
+                                    Text("Masquer dans les apps récentes", style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        "Floute l’aperçu et bloque les captures d’écran (FLAG_SECURE)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Switch(
+                                checked = prefs.hideInRecents,
+                                onCheckedChange = onSetHideInRecents,
+                                modifier = Modifier.testTag("profile_hide_recents_switch")
+                            )
+                        }
                     }
 
                     HorizontalDivider(color = ext.cardBorder)
@@ -468,12 +610,22 @@ fun ProfileScreen(
     }
 
     if (showReminderDialog) {
-        AddReminderDialog(
-            onDismiss = { showReminderDialog = false },
-            onCreate = { rule ->
-                onAddReminder(rule)
+        ReminderDialog(
+            initialRule = editingReminder,
+            onDismiss = {
                 showReminderDialog = false
-                onNotify("Rappel programmé.")
+                editingReminder = null
+            },
+            onSave = { rule ->
+                if (editingReminder == null) {
+                    onAddReminder(rule)
+                    onNotify("Rappel programmé.")
+                } else {
+                    onUpdateReminder(rule)
+                    onNotify("Rappel mis à jour.")
+                }
+                showReminderDialog = false
+                editingReminder = null
             }
         )
     }
@@ -584,19 +736,41 @@ private fun SetupPinDialog(onDismiss: () -> Unit, onSave: (String) -> Unit) {
     )
 }
 
+private val WEEK_DAYS_ORDERED = listOf(
+    Calendar.MONDAY to "Lun",
+    Calendar.TUESDAY to "Mar",
+    Calendar.WEDNESDAY to "Mer",
+    Calendar.THURSDAY to "Jeu",
+    Calendar.FRIDAY to "Ven",
+    Calendar.SATURDAY to "Sam",
+    Calendar.SUNDAY to "Dim"
+)
+
+private fun formatDaysOfWeek(days: Set<Int>): String {
+    if (days.isEmpty() || days.size >= 7) return "Tous les jours"
+    return WEEK_DAYS_ORDERED
+        .filter { (calDay, _) -> calDay in days }
+        .joinToString(", ") { (_, label) -> label }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AddReminderDialog(onDismiss: () -> Unit, onCreate: (ReminderRule) -> Unit) {
+private fun ReminderDialog(
+    initialRule: ReminderRule?,
+    onDismiss: () -> Unit,
+    onSave: (ReminderRule) -> Unit
+) {
     val context = LocalContext.current
-    var type by remember { mutableStateOf(ReminderType.VOIDING) }
-    var label by remember { mutableStateOf(type.labelFr) }
-    var message by remember { mutableStateOf(type.defaultMessage) }
-    var hour by remember { mutableStateOf(9) }
-    var minute by remember { mutableStateOf(0) }
+    var type by remember(initialRule) { mutableStateOf(initialRule?.type ?: ReminderType.VOIDING) }
+    var label by remember(initialRule) { mutableStateOf(initialRule?.label ?: type.labelFr) }
+    var message by remember(initialRule) { mutableStateOf(initialRule?.message ?: type.defaultMessage) }
+    var hour by remember(initialRule) { mutableStateOf(initialRule?.hour ?: 9) }
+    var minute by remember(initialRule) { mutableStateOf(initialRule?.minute ?: 0) }
+    var selectedDays by remember(initialRule) { mutableStateOf(initialRule?.daysOfWeek ?: emptySet()) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Nouveau rappel") },
+        title = { Text(if (initialRule == null) "Nouveau rappel" else "Modifier le rappel") },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -605,8 +779,10 @@ private fun AddReminderDialog(onDismiss: () -> Unit, onCreate: (ReminderRule) ->
                             selected = type == t,
                             onClick = {
                                 type = t
-                                label = t.labelFr
-                                message = t.defaultMessage
+                                if (initialRule == null) {
+                                    label = t.labelFr
+                                    message = t.defaultMessage
+                                }
                             },
                             label = { Text(t.labelFr, style = MaterialTheme.typography.labelSmall) }
                         )
@@ -628,7 +804,6 @@ private fun AddReminderDialog(onDismiss: () -> Unit, onCreate: (ReminderRule) ->
                 )
                 OutlinedButton(
                     onClick = {
-                        val cal = Calendar.getInstance()
                         TimePickerDialog(
                             context,
                             { _, h, m ->
@@ -644,23 +819,49 @@ private fun AddReminderDialog(onDismiss: () -> Unit, onCreate: (ReminderRule) ->
                 ) {
                     Text(String.format(Locale.FRANCE, "Heure choisie : %02d:%02d", hour, minute))
                 }
+                Text(
+                    "Jours actifs : ${formatDaysOfWeek(selectedDays)}",
+                    style = MaterialTheme.typography.labelLarge
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    WEEK_DAYS_ORDERED.forEach { (calDay, shortLabel) ->
+                        val isSelected = calDay in selectedDays
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = {
+                                selectedDays = if (isSelected) selectedDays - calDay else selectedDays + calDay
+                            },
+                            label = { Text(shortLabel, style = MaterialTheme.typography.labelSmall) },
+                            modifier = Modifier.testTag("reminder_day_$calDay")
+                        )
+                    }
+                }
+                if (selectedDays.isNotEmpty()) {
+                    TextButton(onClick = { selectedDays = emptySet() }) {
+                        Text("Répéter tous les jours")
+                    }
+                }
             }
         },
         confirmButton = {
             Button(
                 onClick = {
-                    onCreate(
-                        ReminderRule(
-                            type = type,
-                            label = label.trim().ifEmpty { type.labelFr },
-                            message = message.trim().ifEmpty { type.defaultMessage },
-                            hour = hour,
-                            minute = minute,
-                            enabled = true
-                        )
+                    val normalizedDays = if (selectedDays.size >= 7) emptySet() else selectedDays
+                    onSave(
+                        (initialRule ?: ReminderRule(type = type, label = type.labelFr, message = type.defaultMessage, hour = hour, minute = minute))
+                            .copy(
+                                type = type,
+                                label = label.trim().ifEmpty { type.labelFr },
+                                message = message.trim().ifEmpty { type.defaultMessage },
+                                hour = hour,
+                                minute = minute,
+                                daysOfWeek = normalizedDays,
+                                enabled = initialRule?.enabled ?: true
+                            )
                     )
-                }
-            ) { Text("Créer") }
+                },
+                modifier = Modifier.testTag("reminder_save_button")
+            ) { Text(if (initialRule == null) "Créer" else "Enregistrer") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Annuler") }

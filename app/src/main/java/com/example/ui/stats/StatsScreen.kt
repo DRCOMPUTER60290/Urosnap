@@ -206,7 +206,7 @@ fun StatsScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                                 DeltaBox(
-                                    label = "Vol. moyen",
+                                    label = "Moy. uriné",
                                     current = StatsCalculator.formatMl(stats.avgVoidedMl),
                                     delta = formatDeltaNullable(stats.avgVoidedMl, prevStats.avgVoidedMl, "mL"),
                                     modifier = Modifier.weight(1f)
@@ -218,13 +218,56 @@ fun StatsScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                             }
+                            if (stats.catheterMeasureCount > 0 || prevStats.catheterMeasureCount > 0) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    DeltaBox(
+                                        label = "Total sondé",
+                                        current = StatsCalculator.formatMl(stats.totalCatheterMl),
+                                        delta = formatDeltaNullable(stats.totalCatheterMl?.toDouble(), prevStats.totalCatheterMl?.toDouble(), "mL"),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    DeltaBox(
+                                        label = "Moy. sondage",
+                                        current = StatsCalculator.formatMl(stats.avgCatheterMl),
+                                        delta = formatDeltaNullable(stats.avgCatheterMl, prevStats.avgCatheterMl, "mL"),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    DeltaBox(
+                                        label = "Total évacué",
+                                        current = StatsCalculator.formatMl(stats.totalEvacuatedMl),
+                                        delta = formatDeltaNullable(stats.totalEvacuatedMl?.toDouble(), prevStats.totalEvacuatedMl?.toDouble(), "mL"),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
 
+            // Show catheter volume chart first when entries only contain sondages
+            if (stats.catheterMeasureCount > 0 && stats.voidedMeasureCount == 0) {
+                item {
+                    InteractiveBarChartCard(
+                        title = "Évolution des volumes par sondage",
+                        unit = "mL",
+                        dateRange = dateRangeLabel,
+                        measureCount = stats.catheterMeasureCount,
+                        points = stats.dailyBuckets.map {
+                            ChartPoint(it.label, it.totalCatheterMl?.toFloat())
+                        },
+                        barColor = ext.night
+                    )
+                }
+            }
+
             // 1. PVR Evolution
             item {
+                val pvrEmptyMsg = if (stats.pvrMeasureCount == 0 && stats.catheterMeasureCount > 0) {
+                    "Aucun RPM mesuré sur cette période (${stats.catheterMeasureCount} sondage(s) distinct(s) du RPM)."
+                } else {
+                    "Aucune mesure sur la période sélectionnée."
+                }
                 InteractiveLineChartCard(
                     title = "Évolution du résidu post-mictionnel (RPM)",
                     unit = "mL",
@@ -233,12 +276,18 @@ fun StatsScreen(
                     points = stats.dailyBuckets.map {
                         ChartPoint(it.label, it.avgPvrMl?.toFloat(), "n=${it.pvrCount}")
                     },
-                    lineColor = MaterialTheme.colorScheme.secondary
+                    lineColor = MaterialTheme.colorScheme.secondary,
+                    emptyMessage = pvrEmptyMsg
                 )
             }
 
             // 2. Voided volumes
             item {
+                val voidEmptyMsg = if (stats.voidedMeasureCount == 0 && stats.catheterMeasureCount > 0) {
+                    "Aucun volume uriné spontané (${stats.catheterMeasureCount} sondage(s) visible(s) dans le graphique Sondages)."
+                } else {
+                    "Aucune valeur positive enregistrée sur cette période."
+                }
                 InteractiveBarChartCard(
                     title = "Évolution des volumes urinés",
                     unit = "mL",
@@ -247,7 +296,8 @@ fun StatsScreen(
                     points = stats.dailyBuckets.map {
                         ChartPoint(it.label, it.totalVoidedMl?.toFloat())
                     },
-                    barColor = MaterialTheme.colorScheme.primary
+                    barColor = MaterialTheme.colorScheme.primary,
+                    emptyMessage = voidEmptyMsg
                 )
             }
 
@@ -265,19 +315,28 @@ fun StatsScreen(
                 )
             }
 
-            // 4. Fluid intake vs voided volume
+            // 4. Fluid intake vs voided / evacuated volume
             item {
+                val includeCatheterInBalance = stats.catheterMeasureCount > 0
                 InteractiveDualBarChartCard(
-                    title = "Apports hydriques vs volumes urinés",
+                    title = if (includeCatheterInBalance) {
+                        "Apports hydriques vs volume évacué"
+                    } else {
+                        "Apports hydriques vs volumes urinés"
+                    },
                     unit = "mL",
                     dateRange = dateRangeLabel,
-                    measureCount = stats.intakeMeasureCount + stats.voidedMeasureCount,
+                    measureCount = stats.intakeMeasureCount + stats.evacuatedMeasureCount,
                     primaryLabel = "Boissons",
                     primaryColor = MaterialTheme.colorScheme.secondary,
-                    secondaryLabel = "Uriné",
+                    secondaryLabel = if (includeCatheterInBalance) "Uriné + sond." else "Uriné",
                     secondaryColor = MaterialTheme.colorScheme.primary,
                     points = stats.dailyBuckets.map {
-                        DualChartPoint(it.label, it.totalIntakeMl?.toFloat(), it.totalVoidedMl?.toFloat())
+                        DualChartPoint(
+                            label = it.label,
+                            primary = it.totalIntakeMl?.toFloat(),
+                            secondary = if (includeCatheterInBalance) it.totalEvacuatedMl?.toFloat() else it.totalVoidedMl?.toFloat()
+                        )
                     }
                 )
             }
@@ -305,18 +364,20 @@ fun StatsScreen(
                 )
             }
 
-            // 7. Catheter volumes
-            item {
-                InteractiveBarChartCard(
-                    title = "Évolution des volumes par sondage",
-                    unit = "mL",
-                    dateRange = dateRangeLabel,
-                    measureCount = stats.catheterMeasureCount,
-                    points = stats.dailyBuckets.map {
-                        ChartPoint(it.label, it.totalCatheterMl?.toFloat())
-                    },
-                    barColor = ext.night
-                )
+            // 7. Catheter volumes (when not already promoted to top)
+            if (!(stats.catheterMeasureCount > 0 && stats.voidedMeasureCount == 0)) {
+                item {
+                    InteractiveBarChartCard(
+                        title = "Évolution des volumes par sondage",
+                        unit = "mL",
+                        dateRange = dateRangeLabel,
+                        measureCount = stats.catheterMeasureCount,
+                        points = stats.dailyBuckets.map {
+                            ChartPoint(it.label, it.totalCatheterMl?.toFloat())
+                        },
+                        barColor = ext.night
+                    )
+                }
             }
 
             item { MedicalDisclaimerPill() }

@@ -8,12 +8,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.Camera
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,10 +43,13 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.FlashOff
+import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -51,6 +57,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -65,7 +72,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -80,6 +89,8 @@ import com.example.R
 import com.example.ai.ImageSanitizer
 import com.example.ai.ScannedMeasurementRow
 import com.example.data.ScanDocumentType
+import com.example.data.VoidingEntry
+import com.example.domain.DuplicateDetector
 import com.example.ui.components.ErrorBanner
 import com.example.ui.components.SmallTag
 import com.example.ui.theme.UrosnapTheme
@@ -87,6 +98,7 @@ import com.example.ui.theme.UrosnapTheme
 @Composable
 fun ScannerScreen(
     viewModel: ScannerViewModel,
+    existingEntries: List<VoidingEntry>,
     aiConsentGranted: Boolean,
     onGrantConsent: () -> Unit,
     onOpenManualEntry: () -> Unit,
@@ -238,9 +250,37 @@ fun ScannerScreen(
                         }
                     }
 
+                    val dupRowIds = state.result.rows.filter { row ->
+                        DuplicateDetector.hasPotentialDuplicate(row.toVoidingEntry(), existingEntries) != null
+                    }.map { it.rowId }.toSet()
+                    if (dupRowIds.isNotEmpty()) {
+                        item {
+                            Surface(
+                                shape = MaterialTheme.shapes.medium,
+                                color = ext.warningContainer,
+                                border = BorderStroke(1.dp, ext.warning.copy(alpha = 0.45f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = ext.warning, modifier = Modifier.size(20.dp))
+                                    Text(
+                                        text = "${dupRowIds.size} ligne(s) ressemble(nt) à une mesure déjà enregistrée. Décochez-les si nécessaire.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = ext.warning
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     items(state.result.rows, key = { it.rowId }) { row ->
                         ReviewRowCard(
                             row = row,
+                            isPotentialDuplicate = row.rowId in dupRowIds,
                             onChange = { updated -> viewModel.updateRow(row.rowId) { updated } }
                         )
                     }
@@ -479,6 +519,9 @@ private fun CameraXCapturePanel(
     val lifecycleOwner = LocalLifecycleOwner.current
     val imageCapture = remember { ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build() }
     val previewView = remember { PreviewView(context) }
+    var cameraRef by remember { mutableStateOf<Camera?>(null) }
+    var torchEnabled by remember { mutableStateOf(false) }
+    var zoomed2x by remember { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner) {
         val future = ProcessCameraProvider.getInstance(context)
@@ -489,19 +532,32 @@ private fun CameraXCapturePanel(
                     it.setSurfaceProvider(previewView.surfaceProvider)
                 }
                 provider.unbindAll()
-                provider.bindToLifecycle(
+                val cam = provider.bindToLifecycle(
                     lifecycleOwner,
                     CameraSelector.DEFAULT_BACK_CAMERA,
                     preview,
                     imageCapture
                 )
+                cameraRef = cam
+                previewView.setOnTouchListener { view, event ->
+                    if (event.action == android.view.MotionEvent.ACTION_UP) {
+                        val point = previewView.meteringPointFactory.createPoint(event.x, event.y)
+                        val action = FocusMeteringAction.Builder(point).build()
+                        cam.cameraControl.startFocusAndMetering(action)
+                        view.performClick()
+                    }
+                    true
+                }
             } catch (e: Exception) {
                 onCaptureError("Erreur CameraX : ${e.localizedMessage}")
             }
         }
         future.addListener(listener, ContextCompat.getMainExecutor(context))
         onDispose {
-            runCatching { future.get().unbindAll() }
+            runCatching {
+                cameraRef?.cameraControl?.enableTorch(false)
+                future.get().unbindAll()
+            }
         }
     }
 
@@ -513,20 +569,77 @@ private fun CameraXCapturePanel(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(310.dp)
+                .height(330.dp)
         ) {
             AndroidView(
                 factory = { previewView },
                 modifier = Modifier.fillMaxSize()
             )
-            // Subtle framing overlay
-            Box(
+            // Urosnap-style corner framing brackets guide
+            Canvas(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(24.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color.Transparent)
-            )
+                    .padding(horizontal = 36.dp, vertical = 48.dp)
+            ) {
+                val len = 28.dp.toPx()
+                val sw = 4.dp.toPx()
+                val c = Color(0xCC2DD4BF)
+                drawLine(c, Offset(0f, 0f), Offset(len, 0f), sw, StrokeCap.Round)
+                drawLine(c, Offset(0f, 0f), Offset(0f, len), sw, StrokeCap.Round)
+                drawLine(c, Offset(size.width, 0f), Offset(size.width - len, 0f), sw, StrokeCap.Round)
+                drawLine(c, Offset(size.width, 0f), Offset(size.width, len), sw, StrokeCap.Round)
+                drawLine(c, Offset(0f, size.height), Offset(len, size.height), sw, StrokeCap.Round)
+                drawLine(c, Offset(0f, size.height), Offset(0f, size.height - len), sw, StrokeCap.Round)
+                drawLine(c, Offset(size.width, size.height), Offset(size.width - len, size.height), sw, StrokeCap.Round)
+                drawLine(c, Offset(size.width, size.height), Offset(size.width, size.height - len), sw, StrokeCap.Round)
+            }
+            // Top controls: Flash/Torch + 1x/2x Zoom
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    onClick = {
+                        val next = !zoomed2x
+                        zoomed2x = next
+                        cameraRef?.cameraControl?.setZoomRatio(if (next) 2.0f else 1.0f)
+                    },
+                    shape = CircleShape,
+                    color = if (zoomed2x) MaterialTheme.colorScheme.secondary else Color.Black.copy(alpha = 0.55f),
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("scanner_zoom_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(Icons.Rounded.ZoomIn, contentDescription = "Zoom", tint = Color.White, modifier = Modifier.size(18.dp))
+                        Text(if (zoomed2x) "2×" else "1×", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+                Surface(
+                    onClick = {
+                        val next = !torchEnabled
+                        torchEnabled = next
+                        cameraRef?.cameraControl?.enableTorch(next)
+                    },
+                    shape = CircleShape,
+                    color = if (torchEnabled) Color(0xFFF59E0B) else Color.Black.copy(alpha = 0.55f),
+                    modifier = Modifier.size(48.dp).testTag("scanner_torch_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (torchEnabled) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff,
+                            contentDescription = if (torchEnabled) "Éteindre la lampe" else "Allumer la lampe",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
+
             Button(
                 onClick = {
                     val tempFile = ImageSanitizer.createTempCaptureFile(context)
@@ -536,6 +649,8 @@ private fun CameraXCapturePanel(
                         ContextCompat.getMainExecutor(context),
                         object : ImageCapture.OnImageSavedCallback {
                             override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
+                                torchEnabled = false
+                                cameraRef?.cameraControl?.enableTorch(false)
                                 onCaptureSuccess(tempFile)
                             }
                             override fun onError(exception: ImageCaptureException) {
@@ -586,6 +701,7 @@ private fun PhotoDeletedChip() {
 @Composable
 private fun ReviewRowCard(
     row: ScannedMeasurementRow,
+    isPotentialDuplicate: Boolean,
     onChange: (ScannedMeasurementRow) -> Unit
 ) {
     val ext = UrosnapTheme.extended
@@ -593,14 +709,14 @@ private fun ReviewRowCard(
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(
-            width = if (row.hasAnyUncertainty()) 1.5.dp else 1.dp,
-            color = if (row.hasAnyUncertainty()) ext.warning else ext.cardBorder
+            width = if (row.hasAnyUncertainty() || isPotentialDuplicate) 1.5.dp else 1.dp,
+            color = if (row.hasAnyUncertainty() || isPotentialDuplicate) ext.warning else ext.cardBorder
         ),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                     Checkbox(
                         checked = row.selected,
                         onCheckedChange = { onChange(row.copy(selected = it)) }
@@ -613,12 +729,21 @@ private fun ReviewRowCard(
                         Text("${row.dateText} · ${row.timeText}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                if (row.hasAnyUncertainty()) {
-                    SmallTag(
-                        text = stringResource(R.string.scanner_uncertain_badge),
-                        color = ext.warning,
-                        bg = ext.warningContainer
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (isPotentialDuplicate) {
+                        SmallTag(
+                            text = "Doublon",
+                            color = ext.warning,
+                            bg = ext.warningContainer
+                        )
+                    }
+                    if (row.hasAnyUncertainty()) {
+                        SmallTag(
+                            text = stringResource(R.string.scanner_uncertain_badge),
+                            color = ext.warning,
+                            bg = ext.warningContainer
+                        )
+                    }
                 }
             }
 

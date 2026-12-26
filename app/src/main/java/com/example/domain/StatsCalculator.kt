@@ -32,7 +32,10 @@ data class DailyBucket(
     val pvrCount: Int,
     val voidedCount: Int,
     val intakeCount: Int,
-    val catheterCount: Int
+    val catheterCount: Int,
+    val totalEvacuatedMl: Int? = null,
+    val avgCatheterMl: Double? = null,
+    val evacuatedCount: Int = 0
 )
 
 data class PeriodStats(
@@ -55,7 +58,12 @@ data class PeriodStats(
     val pvrMeasureCount: Int,
     val totalCatheterMl: Int?,
     val avgCatheterMl: Double?,
+    val minCatheterMl: Int? = null,
+    val maxCatheterMl: Int? = null,
     val catheterMeasureCount: Int,
+    val totalEvacuatedMl: Int? = null,
+    val avgEvacuatedMl: Double? = null,
+    val evacuatedMeasureCount: Int = 0,
     val leakCount: Int,
     val urgencyCount: Int,
     val painReportedCount: Int,
@@ -141,6 +149,10 @@ object StatsCalculator {
         val intakeValues = filtered.mapNotNull { it.fluidIntakeMl }
         val pvrValues = filtered.mapNotNull { it.pvrMl }
         val catheterValues = filtered.mapNotNull { it.catheterVolumeMl }
+        val evacuatedValues = filtered.mapNotNull { entry ->
+            if (entry.voidedVolumeMl == null && entry.catheterVolumeMl == null) null
+            else (entry.voidedVolumeMl ?: 0) + (entry.catheterVolumeMl ?: 0)
+        }
 
         val dayLabelFmt = SimpleDateFormat("dd/MM", frLocale)
         val bucketMap = linkedMapOf<Long, MutableList<VoidingEntry>>()
@@ -156,6 +168,10 @@ object StatsCalculator {
             val iVals = items.mapNotNull { it.fluidIntakeMl }
             val pVals = items.mapNotNull { it.pvrMl }
             val cVals = items.mapNotNull { it.catheterVolumeMl }
+            val eVals = items.mapNotNull { entry ->
+                if (entry.voidedVolumeMl == null && entry.catheterVolumeMl == null) null
+                else (entry.voidedVolumeMl ?: 0) + (entry.catheterVolumeMl ?: 0)
+            }
             DailyBucket(
                 dayStartMillis = dayStart,
                 label = dayLabelFmt.format(Date(dayStart)),
@@ -170,7 +186,10 @@ object StatsCalculator {
                 pvrCount = pVals.size,
                 voidedCount = vVals.size,
                 intakeCount = iVals.size,
-                catheterCount = cVals.size
+                catheterCount = cVals.size,
+                totalEvacuatedMl = if (eVals.isEmpty()) null else eVals.sum(),
+                avgCatheterMl = if (cVals.isEmpty()) null else cVals.average(),
+                evacuatedCount = eVals.size
             )
         }
 
@@ -197,7 +216,12 @@ object StatsCalculator {
             pvrMeasureCount = pvrValues.size,
             totalCatheterMl = if (catheterValues.isEmpty()) null else catheterValues.sum(),
             avgCatheterMl = if (catheterValues.isEmpty()) null else catheterValues.average(),
+            minCatheterMl = catheterValues.minOrNull(),
+            maxCatheterMl = catheterValues.maxOrNull(),
             catheterMeasureCount = catheterValues.size,
+            totalEvacuatedMl = if (evacuatedValues.isEmpty()) null else evacuatedValues.sum(),
+            avgEvacuatedMl = if (evacuatedValues.isEmpty()) null else evacuatedValues.average(),
+            evacuatedMeasureCount = evacuatedValues.size,
             leakCount = filtered.count { it.leak == true },
             urgencyCount = filtered.count { it.urgency == true },
             painReportedCount = filtered.count { (it.painScore ?: 0) > 0 },
@@ -286,7 +310,8 @@ object StatsCalculator {
         sb.appendLine("Volume uriné : total=${formatMl(s.totalVoidedMl)}, moy=${formatMl(s.avgVoidedMl)}, min=${formatMl(s.minVoidedMl)}, max=${formatMl(s.maxVoidedMl)} (n=${s.voidedMeasureCount})")
         sb.appendLine("Boissons : total=${formatMl(s.totalIntakeMl)} (n=${s.intakeMeasureCount})")
         sb.appendLine("Résidu post-mictionnel (RPM) : moy=${formatMl(s.avgPvrMl)}, min=${formatMl(s.minPvrMl)}, max=${formatMl(s.maxPvrMl)} (n=${s.pvrMeasureCount})")
-        sb.appendLine("Sondage : total=${formatMl(s.totalCatheterMl)}, moy=${formatMl(s.avgCatheterMl)} (n=${s.catheterMeasureCount})")
+        sb.appendLine("Sondage : total=${formatMl(s.totalCatheterMl)}, moy=${formatMl(s.avgCatheterMl)}, min=${formatMl(s.minCatheterMl)}, max=${formatMl(s.maxCatheterMl)} (n=${s.catheterMeasureCount})")
+        sb.appendLine("Total évacué (uriné + sondage) : total=${formatMl(s.totalEvacuatedMl)}, moy=${formatMl(s.avgEvacuatedMl)} (n=${s.evacuatedMeasureCount})")
         sb.appendLine("Fuites : ${s.leakCount} | Urgences : ${s.urgencyCount} | Douleurs signalées : ${s.painReportedCount}")
         sb.appendLine("Données manquantes : ${s.missingVoidedCount} sans volume uriné, ${s.missingPvrCount} sans RPM")
     }

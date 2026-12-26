@@ -1,5 +1,6 @@
 package com.example.ui.catalog
 
+import android.app.DatePickerDialog
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -7,12 +8,13 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,23 +25,27 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -48,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -63,7 +70,25 @@ import com.example.domain.StatsPeriod
 import com.example.ui.components.StatusEmptyCard
 import com.example.ui.components.VoidingEntryCard
 import com.example.ui.theme.UrosnapTheme
+import java.util.Calendar
 
+private enum class CatalogSort(val labelFr: String) {
+    NEWEST("Plus récent"),
+    OLDEST("Plus ancien"),
+    HIGHEST_PVR("RPM décroissant"),
+    HIGHEST_VOID("Volume uriné décroissant"),
+    HIGHEST_CATHETER("Volume sondé décroissant")
+}
+
+private enum class QuickFilter(val labelFr: String) {
+    WITH_PVR("Avec RPM"),
+    LEAKS("Fuites"),
+    CATHETER("Sondages"),
+    UNCERTAIN("À vérifier"),
+    DUPLICATES("Doublons")
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CatalogScreen(
     entries: List<VoidingEntry>,
@@ -74,27 +99,45 @@ fun CatalogScreen(
     onDeleteEntry: (VoidingEntry) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
-    var selectedPeriod by remember { mutableStateOf<StatsPeriod?>(null) } // null = Tout l'historique
+    var selectedPeriod by remember { mutableStateOf<StatsPeriod?>(null) }
+    var customStart by remember { mutableStateOf(System.currentTimeMillis() - 6 * 86_400_000L) }
+    var customEnd by remember { mutableStateOf(System.currentTimeMillis()) }
+    var activeFilters by remember { mutableStateOf<Set<QuickFilter>>(emptySet()) }
+    var sortMode by remember { mutableStateOf(CatalogSort.NEWEST) }
+    var showSortMenu by remember { mutableStateOf(false) }
     var showTableMode by remember { mutableStateOf(false) }
-    var onlyDuplicates by remember { mutableStateOf(false) }
 
     val duplicateIds = remember(entries) { DuplicateDetector.findDuplicateIds(entries) }
 
-    val filtered = remember(entries, searchQuery, selectedPeriod, onlyDuplicates, duplicateIds) {
-        val bounds = selectedPeriod?.let { StatsCalculator.periodBounds(it) }
+    val filtered = remember(entries, searchQuery, selectedPeriod, customStart, customEnd, activeFilters, sortMode, duplicateIds) {
+        val bounds = selectedPeriod?.let {
+            StatsCalculator.periodBounds(it, customStartMillis = customStart, customEndMillis = customEnd)
+        }
         val q = searchQuery.trim().lowercase()
-        entries.filter { e ->
+        val matched = entries.filter { e ->
             val inPeriod = bounds == null || e.timestampMillis in bounds.first..bounds.second
-            val dupOk = !onlyDuplicates || e.id in duplicateIds
+            val pvrOk = QuickFilter.WITH_PVR !in activeFilters || e.pvrMl != null
+            val leakOk = QuickFilter.LEAKS !in activeFilters || e.leak == true
+            val cathOk = QuickFilter.CATHETER !in activeFilters || e.catheterVolumeMl != null
+            val uncOk = QuickFilter.UNCERTAIN !in activeFilters || e.hasUncertainty
+            val dupOk = QuickFilter.DUPLICATES !in activeFilters || e.id in duplicateIds
             val queryOk = q.isEmpty() ||
                 StatsCalculator.formatDate(e.timestampMillis).contains(q) ||
                 StatsCalculator.formatTime(e.timestampMillis).contains(q) ||
                 (e.drinkType?.lowercase()?.contains(q) == true) ||
                 (e.notes?.lowercase()?.contains(q) == true) ||
                 e.source.labelFr.lowercase().contains(q)
-            inPeriod && dupOk && queryOk
-        }.sortedByDescending { it.timestampMillis }
+            inPeriod && pvrOk && leakOk && cathOk && uncOk && dupOk && queryOk
+        }
+        when (sortMode) {
+            CatalogSort.NEWEST -> matched.sortedByDescending { it.timestampMillis }
+            CatalogSort.OLDEST -> matched.sortedBy { it.timestampMillis }
+            CatalogSort.HIGHEST_PVR -> matched.sortedWith(compareByDescending<VoidingEntry> { it.pvrMl ?: -1 }.thenByDescending { it.timestampMillis })
+            CatalogSort.HIGHEST_VOID -> matched.sortedWith(compareByDescending<VoidingEntry> { it.voidedVolumeMl ?: -1 }.thenByDescending { it.timestampMillis })
+            CatalogSort.HIGHEST_CATHETER -> matched.sortedWith(compareByDescending<VoidingEntry> { it.catheterVolumeMl ?: -1 }.thenByDescending { it.timestampMillis })
+        }
     }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -108,46 +151,73 @@ fun CatalogScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = stringResource(R.string.catalog_title),
+                        style = MaterialTheme.typography.headlineLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${filtered.size} mesure(s) · ${duplicateIds.size} doublon(s) probable(s)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Column {
-                        Text(
-                            text = stringResource(R.string.catalog_title),
-                            style = MaterialTheme.typography.headlineLarge
-                        )
-                        Text(
-                            text = "${filtered.size} mesure(s) · ${duplicateIds.size} doublon(s) probable(s)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FilterChip(
+                        selected = !showTableMode,
+                        onClick = { showTableMode = false },
+                        label = { Text(stringResource(R.string.catalog_view_cards), maxLines = 1, softWrap = false) },
+                        leadingIcon = { Icon(Icons.Rounded.ViewAgenda, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        modifier = Modifier.testTag("catalog_cards_chip")
+                    )
+                    FilterChip(
+                        selected = showTableMode,
+                        onClick = { showTableMode = true },
+                        label = { Text(stringResource(R.string.catalog_view_table), maxLines = 1, softWrap = false) },
+                        leadingIcon = { Icon(Icons.Rounded.TableChart, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        modifier = Modifier.testTag("catalog_table_chip")
+                    )
+                    Box {
                         FilterChip(
-                            selected = !showTableMode,
-                            onClick = { showTableMode = false },
-                            label = { Text(stringResource(R.string.catalog_view_cards)) },
-                            leadingIcon = { Icon(Icons.Rounded.ViewAgenda, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                            modifier = Modifier.testTag("catalog_cards_chip")
+                            selected = sortMode != CatalogSort.NEWEST,
+                            onClick = { showSortMenu = true },
+                            label = { Text("Trier", maxLines = 1, softWrap = false) },
+                            leadingIcon = { Icon(Icons.Rounded.SwapVert, contentDescription = "Trier le catalogue", modifier = Modifier.size(16.dp)) },
+                            modifier = Modifier.testTag("catalog_sort_button")
                         )
-                        FilterChip(
-                            selected = showTableMode,
-                            onClick = { showTableMode = true },
-                            label = { Text(stringResource(R.string.catalog_view_table)) },
-                            leadingIcon = { Icon(Icons.Rounded.TableChart, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                            modifier = Modifier.testTag("catalog_table_chip")
-                        )
+                        DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                            CatalogSort.entries.forEach { option ->
+                                DropdownMenuItem(
+                                    text = { Text(option.labelFr, fontWeight = if (option == sortMode) FontWeight.Bold else FontWeight.Normal) },
+                                    onClick = {
+                                        sortMode = option
+                                        showSortMenu = false
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
 
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text(stringResource(R.string.catalog_search_hint)) },
+                    placeholder = {
+                        Text(
+                            text = stringResource(R.string.catalog_search_hint),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
@@ -163,6 +233,7 @@ fun CatalogScreen(
                         .testTag("catalog_search_input")
                 )
 
+                // Period selector including Custom range
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item {
                         FilterChip(
@@ -171,29 +242,73 @@ fun CatalogScreen(
                             label = { Text("Tout") }
                         )
                     }
-                    items(listOf(StatsPeriod.TODAY, StatsPeriod.DAYS_3, StatsPeriod.DAYS_7, StatsPeriod.DAYS_30)) { period ->
+                    items(listOf(StatsPeriod.TODAY, StatsPeriod.DAYS_3, StatsPeriod.DAYS_7, StatsPeriod.DAYS_30, StatsPeriod.CUSTOM)) { period ->
                         FilterChip(
                             selected = selectedPeriod == period,
                             onClick = { selectedPeriod = if (selectedPeriod == period) null else period },
                             label = { Text(period.labelFr) }
                         )
                     }
-                    if (duplicateIds.isNotEmpty()) {
-                        item {
-                            FilterChip(
-                                selected = onlyDuplicates,
-                                onClick = { onlyDuplicates = !onlyDuplicates },
-                                leadingIcon = {
+                }
+
+                if (selectedPeriod == StatsPeriod.CUSTOM) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                val cal = Calendar.getInstance().apply { timeInMillis = customStart }
+                                DatePickerDialog(context, { _, y, m, d ->
+                                    cal.set(y, m, d)
+                                    customStart = cal.timeInMillis
+                                }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        ) {
+                            Icon(Icons.Outlined.CalendarToday, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Du ${StatsCalculator.formatDate(customStart)}")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val cal = Calendar.getInstance().apply { timeInMillis = customEnd }
+                                DatePickerDialog(context, { _, y, m, d ->
+                                    cal.set(y, m, d)
+                                    customEnd = cal.timeInMillis
+                                }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        ) {
+                            Icon(Icons.Outlined.CalendarToday, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Au ${StatsCalculator.formatDate(customEnd)}")
+                        }
+                    }
+                }
+
+                // Clinical quick filters
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(QuickFilter.entries) { filter ->
+                        val isSelected = filter in activeFilters
+                        val extraLabel = if (filter == QuickFilter.DUPLICATES && duplicateIds.isNotEmpty()) {
+                            " (${duplicateIds.size})"
+                        } else ""
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = {
+                                activeFilters = if (isSelected) activeFilters - filter else activeFilters + filter
+                            },
+                            leadingIcon = if (filter == QuickFilter.DUPLICATES && duplicateIds.isNotEmpty()) {
+                                {
                                     Icon(
                                         Icons.Rounded.WarningAmber,
                                         contentDescription = null,
                                         tint = UrosnapTheme.extended.warning,
                                         modifier = Modifier.size(16.dp)
                                     )
-                                },
-                                label = { Text("Doublons (${duplicateIds.size})") }
-                            )
-                        }
+                                }
+                            } else null,
+                            label = { Text("${filter.labelFr}$extraLabel") },
+                            modifier = Modifier.testTag("catalog_filter_${filter.name.lowercase()}")
+                        )
                     }
                 }
             }
@@ -204,8 +319,17 @@ fun CatalogScreen(
                         icon = Icons.Rounded.WaterDrop,
                         title = "Aucun résultat",
                         body = stringResource(R.string.catalog_empty),
-                        actionLabel = "Ajouter une mesure",
-                        onAction = onAddManual
+                        actionLabel = if (activeFilters.isNotEmpty() || selectedPeriod != null || searchQuery.isNotEmpty())
+                            "Réinitialiser les filtres" else "Ajouter une mesure",
+                        onAction = {
+                            if (activeFilters.isNotEmpty() || selectedPeriod != null || searchQuery.isNotEmpty()) {
+                                activeFilters = emptySet()
+                                selectedPeriod = null
+                                searchQuery = ""
+                            } else {
+                                onAddManual()
+                            }
+                        }
                     )
                 }
             } else if (showTableMode) {
@@ -217,7 +341,7 @@ fun CatalogScreen(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 104.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 168.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(filtered, key = { it.id }) { entry ->

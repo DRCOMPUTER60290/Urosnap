@@ -1,0 +1,138 @@
+<resources>
+    <string name="app_name">Urosnap</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_catalog">Logbook</string>
+    <string name="nav_scanner">Scanner</string>
+    <string name="nav_stats">Statistics</string>
+    <string name="nav_profile">Profile</string>
+
+    <!-- Common -->
+    <string name="value_missing">—</string>
+    <string name="unit_ml">mL</string>
+    <string name="action_save">Save</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_edit">Edit</string>
+    <string name="action_add">Add</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_share">Share</string>
+    <string name="action_confirm">Confirm</string>
+    <string name="action_close">Close</string>
+    <string name="action_back">Back</string>
+    <string name="medical_disclaimer_short">Personal tracking tool — does not replace medical advice.</string>
+    <string name="demo_banner_title">Sample data displayed</string>
+    <string name="demo_banner_body">These entries are provided as examples to explore the app. Clear them to start your real diary.</string>
+    <string name="demo_banner_clear">Clear examples</string>
+
+    <!-- Dashboard -->
+    <string name="dashboard_greeting">Today’s overview</string>
+    <string name="dashboard_subtitle">Private, local tracking</string>
+    <string name="dashboard_voids_today">Voids</string>
+    <string name="dashboard_night_voids">Night</string>
+    <string name="dashboard_total_volume">Total voided</string>
+    <string name="dashboard_avg_volume">Avg / void</string>
+    <string name="dashboard_intake_volume">Drinks</string>
+    <string name="dashboard_avg_pvr">Avg PVR</string>
+    <string name="dashboard_pvr_range">PVR min / max</string>
+    <string name="dashboard_last_void_time">Last void</string>
+    <string name="dashboard_leaks">Leaks reported</string>
+    <string name="dashboard_last_entry">Latest recorded entry</string>
+    <string name="dashboard_quick_scan">Scan measurement</string>
+    <string name="dashboard_quick_scan_short">Scan</string>
+    <string name="dashboard_quick_manual">Manual entry</string>
+    <string name="dashboard_quick_manual_short">Add</string>
+    <string name="dashboard_total_catheter">Total catheter</string>
+    <string name="dashboard_avg_catheter">Avg / catheter</string>
+    <string name="dashboard_quick_assistant">Gemini Assistant</string>
+    <string name="dashboard_legend_missing">“—” = not measured · “0 mL” = measured zero</string>
+    <string name="dashboard_empty_today">No entries today</string>
+    <string name="dashboard_empty_today_hint">Scan a sheet or add a void manually.</string>
+
+    <!-- Catalog -->
+    <string name="catalog_title">Voiding logbook</string>
+    <string name="catalog_search_hint">Search note, drink, date…</string>
+    <string name="catalog_view_cards">Cards</string>
+    <string name="catalog_view_table">Table</string>
+    <string name="catalog_duplicate_warning">Possible duplicate detected</string>
+    <string name="catalog_empty">No entries match your filters.</string>
+    <string name="col_date">Date</string>
+    <string name="col_time">Time</string>
+    <string name="col_intake">Fluid (mL)</string>
+    <string name="col_drink_type">Drink</string>
+    <string name="col_voided">Voided (mL)</string>
+    <string name="col_pvr">PVR (mL)</string>
+    <string name="col_catheter">Catheter (mL)</string>
+    <string name="col_urgency">Urgency</string>
+    <string name="col_leak">Leak</string>
+    <string name="col_pain">Pain</string>
+    <string name="col_notes">Notes</string>
+
+    <!-- Scanner -->
+    <string name="scanner_title">Smart scanner</string>
+    <string name="scanner_consent_title">Google Gemini analysis</string>
+    <string name="scanner_consent_body">To transcribe your sheet or graduated bag, the photo (stripped of EXIF metadata) is sent to Google Gemini via Firebase AI Logic.\n\nThe photo is automatically and permanently deleted after analysis. No personal identity is sent and no diagnosis is made.</string>
+    <string name="scanner_consent_accept">Allow photo analysis</string>
+    <string name="scanner_consent_decline">Continue manually</string>
+    <string name="scanner_take_photo">Take photo</string>
+    <string name="scanner_pick_gallery">Import from gallery</string>
+    <string name="scanner_analyzing">Analyzing with Gemini…</string>
+    <string name="scanner_photo_deleted">Temporary photo deleted from device</string>
+    <string name="scanner_review_title">Review &amp; validate</string>
+    <string name="scanner_uncertain_badge">Check</string>
+    <string name="scanner_graduated_warning">Graduated bag/container detected: please verify and manually confirm the liquid level.</string>
+    <string name="scanner_graduated_confirm">I confirm I verified the measured volume</string>
+    <string name="scanner_save_selected">Save selected</string>
+
+    <!-- Stats -->
+    <string name="stats_title">Charts &amp; statistics</string>
+    <string name="stats_compare">Compare with previous period</string>
+    <string name="stats_measures_count">%1$d entry(ies)</string>
+    <string name="period_today">Today</string>
+    <string name="period_3d">3 days</string>
+    <string name="period_7d">7 days</string>
+    <string name="period_14d">14 days</string>
+    <string name="period_30d">30 days</string>
+    <string name="period_90d">90 days</string>
+    <string name="period_1y">1 year</string>
+    <string name="period_custom">Custom</string>
+
+    <!-- Assistant -->
+    <string name="assistant_title">Gemini Assistant</string>
+    <string name="assistant_subtitle">Based exclusively on your local measurements</string>
+    <string name="assistant_disclaimer">Does not provide medical diagnosis or prescriptions.</string>
+    <string name="assistant_input_hint">Ask a question about your data…</string>
+    <string name="assistant_send">Send</string>
+    <string name="assistant_empty_title">Ask about your diary</string>
+    <string name="assistant_empty_body">Pick a suggested question or type your own. Only anonymized local statistics are shared.</string>
+
+    <!-- Profile -->
+    <string name="profile_title">Profile &amp; settings</string>
+    <string name="profile_patient_section">Patient identity (optional for PDF)</string>
+    <string name="profile_reports_section">Medical reports &amp; backup</string>
+    <string name="profile_export_pdf">Generate urologist PDF report</string>
+    <string name="profile_export_csv">Export CSV (Excel)</string>
+    <string name="profile_reminders_section">Custom reminders</string>
+    <string name="profile_appearance_section">Appearance, language &amp; accessibility</string>
+    <string name="profile_security_section">Privacy &amp; security (GDPR)</string>
+    <string name="profile_pin_lock">PIN / fingerprint lock</string>
+    <string name="profile_ai_consent">Gemini photo analysis permission</string>
+    <string name="profile_privacy_policy">Privacy policy</string>
+    <string name="profile_delete_all">Delete all my data</string>
+
+    <!-- Notifications & Shortcuts -->
+    <string name="notif_channel_name">Urosnap reminders</string>
+    <string name="notif_channel_desc">Voiding tracking reminders configured freely by the user</string>
+    <string name="shortcut_quick_add_short">Quick log</string>
+    <string name="shortcut_quick_add_long">Log a new void</string>
+
+    <!-- Lock -->
+    <string name="lock_title">Urosnap is locked</string>
+    <string name="lock_subtitle">Enter your 4-digit PIN or use your fingerprint</string>
+    <string name="lock_biometric_btn">Unlock with fingerprint</string>
+    <string name="lock_pin_error">Incorrect PIN</string>
+    <string name="lock_biometric_title">Unlock Urosnap</string>
+    <string name="lock_biometric_subtitle">Confirm your identity to access your diary</string>
+    <string name="lock_use_pin">Use PIN code</string>
+</resources>

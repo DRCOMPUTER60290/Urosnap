@@ -9,10 +9,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -38,6 +40,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.UrosnapTheme
@@ -139,7 +142,8 @@ fun InteractiveLineChartCard(
     measureCount: Int,
     points: List<ChartPoint>,
     lineColor: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    emptyMessage: String = "Aucune mesure sur la période sélectionnée."
 ) {
     var selectedIdx by remember(points) { mutableStateOf<Int?>(null) }
     val gridColor = UrosnapTheme.extended.cardBorder
@@ -159,80 +163,99 @@ fun InteractiveLineChartCard(
     ) {
         val validPoints = points.filter { it.value != null }
         if (validPoints.isEmpty()) {
-            EmptyChartState()
+            EmptyChartState(emptyMessage)
             return@ChartCardShell
         }
         val maxVal = max(validPoints.maxOf { it.value ?: 0f }, 10f) * 1.15f
+        val maxLabel = maxVal.roundToInt().toString()
+        val midLabel = (maxVal / 2f).roundToInt().toString()
         Column {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(170.dp)
-                    .pointerInput(points) {
-                        detectTapGestures { offset ->
-                            if (points.isNotEmpty()) {
-                                val slot = size.width.toFloat() / points.size.coerceAtLeast(1)
-                                selectedIdx = (offset.x / slot).toInt().coerceIn(0, points.lastIndex)
+            if (points.size == 1 && validPoints.size == 1) {
+                Text(
+                    text = "${validPoints.first().value!!.roundToInt()} $unit (${validPoints.first().label})",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = lineColor,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth().height(170.dp)) {
+                YAxisLabels(maxLabel, midLabel, "0")
+                Canvas(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .pointerInput(points) {
+                            detectTapGestures { offset ->
+                                if (points.isNotEmpty()) {
+                                    val slot = size.width.toFloat() / points.size.coerceAtLeast(1)
+                                    selectedIdx = (offset.x / slot).toInt().coerceIn(0, points.lastIndex)
+                                }
                             }
                         }
+                ) {
+                    val padTop = 10.dp.toPx()
+                    val padBottom = 14.dp.toPx()
+                    val plotH = size.height - padTop - padBottom
+                    val dash = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
+
+                    for (i in 0..3) {
+                        val y = padTop + (plotH / 3f) * i
+                        drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx(), pathEffect = dash)
                     }
-            ) {
-                val padTop = 10.dp.toPx()
-                val padBottom = 14.dp.toPx()
-                val plotH = size.height - padTop - padBottom
-                val dash = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
 
-                for (i in 0..3) {
-                    val y = padTop + (plotH / 3f) * i
-                    drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx(), pathEffect = dash)
-                }
+                    val stepX = if (points.size <= 1) 0f else size.width / (points.size - 1).toFloat()
+                    val path = Path()
+                    var started = false
 
-                val stepX = if (points.size <= 1) 0f else size.width / (points.size - 1).toFloat()
-                val path = Path()
-                var started = false
+                    points.forEachIndexed { i, p ->
+                        val v = p.value
+                        if (v != null) {
+                            val x = if (points.size <= 1) size.width / 2f else i * stepX
+                            val y = padTop + plotH - (v / maxVal).coerceIn(0f, 1f) * plotH
+                            if (!started) {
+                                path.moveTo(x, y)
+                                started = true
+                            } else {
+                                path.lineTo(x, y)
+                            }
+                        } else {
+                            // Gap on missing value rather than misleading zero
+                            started = false
+                        }
+                    }
 
-                points.forEachIndexed { i, p ->
-                    val v = p.value
-                    if (v != null) {
+                    drawPath(
+                        path = path,
+                        color = lineColor,
+                        style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    )
+
+                    points.forEachIndexed { i, p ->
+                        val v = p.value ?: return@forEachIndexed
                         val x = if (points.size <= 1) size.width / 2f else i * stepX
                         val y = padTop + plotH - (v / maxVal).coerceIn(0f, 1f) * plotH
-                        if (!started) {
-                            path.moveTo(x, y)
-                            started = true
-                        } else {
-                            path.lineTo(x, y)
-                        }
-                    } else {
-                        // Gap on missing value rather than misleading zero
-                        started = false
+                        val isSel = i == selectedIdx
+                        drawCircle(
+                            color = if (isSel) lineColor else Color.White,
+                            radius = if (isSel) 6.dp.toPx() else 4.dp.toPx(),
+                            center = Offset(x, y)
+                        )
+                        drawCircle(
+                            color = lineColor,
+                            radius = if (isSel) 6.dp.toPx() else 4.dp.toPx(),
+                            center = Offset(x, y),
+                            style = Stroke(width = 2.dp.toPx())
+                        )
                     }
                 }
-
-                drawPath(
-                    path = path,
-                    color = lineColor,
-                    style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                )
-
-                points.forEachIndexed { i, p ->
-                    val v = p.value ?: return@forEachIndexed
-                    val x = if (points.size <= 1) size.width / 2f else i * stepX
-                    val y = padTop + plotH - (v / maxVal).coerceIn(0f, 1f) * plotH
-                    val isSel = i == selectedIdx
-                    drawCircle(
-                        color = if (isSel) lineColor else Color.White,
-                        radius = if (isSel) 6.dp.toPx() else 4.dp.toPx(),
-                        center = Offset(x, y)
-                    )
-                    drawCircle(
-                        color = lineColor,
-                        radius = if (isSel) 6.dp.toPx() else 4.dp.toPx(),
-                        center = Offset(x, y),
-                        style = Stroke(width = 2.dp.toPx())
-                    )
+            }
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Spacer(modifier = Modifier.width(38.dp))
+                Box(modifier = Modifier.weight(1f)) {
+                    XAxisLabels(points.map { it.label })
                 }
             }
-            XAxisLabels(points.map { it.label })
             Text(
                 text = "Appuyez sur un point pour voir le détail · Les espaces signalent une valeur non mesurée.",
                 style = MaterialTheme.typography.labelSmall,
@@ -250,7 +273,8 @@ fun InteractiveBarChartCard(
     measureCount: Int,
     points: List<ChartPoint>,
     barColor: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    emptyMessage: String = "Aucune valeur positive enregistrée sur cette période."
 ) {
     var selectedIdx by remember(points) { mutableStateOf<Int?>(null) }
     val gridColor = UrosnapTheme.extended.cardBorder
@@ -270,57 +294,88 @@ fun InteractiveBarChartCard(
     ) {
         val nonNull = points.mapNotNull { it.value }
         if (nonNull.isEmpty() || nonNull.all { it <= 0f }) {
-            EmptyChartState("Aucune valeur positive enregistrée sur cette période.")
+            EmptyChartState(emptyMessage)
             return@ChartCardShell
         }
         val maxVal = max(nonNull.maxOrNull() ?: 1f, 1f) * 1.15f
+        val maxLabel = maxVal.roundToInt().toString()
+        val midLabel = (maxVal / 2f).roundToInt().toString()
         Column {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(160.dp)
-                    .pointerInput(points) {
-                        detectTapGestures { offset ->
-                            if (points.isNotEmpty()) {
-                                val slot = size.width.toFloat() / points.size.coerceAtLeast(1)
-                                selectedIdx = (offset.x / slot).toInt().coerceIn(0, points.lastIndex)
-                            }
+            if (points.size <= 7) {
+                Row(modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
+                    Spacer(modifier = Modifier.width(38.dp))
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        points.forEach { p ->
+                            Text(
+                                text = p.value?.roundToInt()?.toString() ?: "—",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (p.value != null) barColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
-                    }
-            ) {
-                val padBottom = 6.dp.toPx()
-                val plotH = size.height - padBottom
-                for (i in 0..2) {
-                    val y = (plotH / 2f) * i
-                    drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
-                }
-                val slotW = size.width / points.size.coerceAtLeast(1)
-                val barW = (slotW * 0.62f).coerceIn(6.dp.toPx(), 28.dp.toPx())
-
-                points.forEachIndexed { i, p ->
-                    val v = p.value ?: return@forEachIndexed
-                    val bh = (v / maxVal).coerceIn(0f, 1f) * plotH
-                    val cx = slotW * i + slotW / 2f
-                    val color = if (selectedIdx == null || selectedIdx == i) barColor else barColor.copy(alpha = 0.35f)
-                    if (v > 0f) {
-                        drawRoundRect(
-                            color = color,
-                            topLeft = Offset(cx - barW / 2f, plotH - bh),
-                            size = Size(barW, bh),
-                            cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx())
-                        )
-                    } else {
-                        // Draw small baseline tick for measured 0
-                        drawLine(
-                            color = barColor,
-                            start = Offset(cx - barW / 2f, plotH - 1.dp.toPx()),
-                            end = Offset(cx + barW / 2f, plotH - 1.dp.toPx()),
-                            strokeWidth = 2.dp.toPx()
-                        )
                     }
                 }
             }
-            XAxisLabels(points.map { it.label })
+            Row(modifier = Modifier.fillMaxWidth().height(155.dp)) {
+                YAxisLabels(maxLabel, midLabel, "0")
+                Canvas(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .pointerInput(points) {
+                            detectTapGestures { offset ->
+                                if (points.isNotEmpty()) {
+                                    val slot = size.width.toFloat() / points.size.coerceAtLeast(1)
+                                    selectedIdx = (offset.x / slot).toInt().coerceIn(0, points.lastIndex)
+                                }
+                            }
+                        }
+                ) {
+                    val padBottom = 6.dp.toPx()
+                    val plotH = size.height - padBottom
+                    for (i in 0..2) {
+                        val y = (plotH / 2f) * i
+                        drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
+                    }
+                    val slotW = size.width / points.size.coerceAtLeast(1)
+                    val maxBar = if (points.size == 1) 42.dp.toPx() else 28.dp.toPx()
+                    val barW = (slotW * 0.56f).coerceIn(6.dp.toPx(), maxBar)
+
+                    points.forEachIndexed { i, p ->
+                        val v = p.value ?: return@forEachIndexed
+                        val bh = (v / maxVal).coerceIn(0f, 1f) * plotH
+                        val cx = slotW * i + slotW / 2f
+                        val color = if (selectedIdx == null || selectedIdx == i) barColor else barColor.copy(alpha = 0.35f)
+                        if (v > 0f) {
+                            drawRoundRect(
+                                color = color,
+                                topLeft = Offset(cx - barW / 2f, plotH - bh),
+                                size = Size(barW, bh),
+                                cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx())
+                            )
+                        } else {
+                            // Draw small baseline tick for measured 0
+                            drawLine(
+                                color = barColor,
+                                start = Offset(cx - barW / 2f, plotH - 1.dp.toPx()),
+                                end = Offset(cx + barW / 2f, plotH - 1.dp.toPx()),
+                                strokeWidth = 2.dp.toPx()
+                            )
+                        }
+                    }
+                }
+            }
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Spacer(modifier = Modifier.width(38.dp))
+                Box(modifier = Modifier.weight(1f)) {
+                    XAxisLabels(points.map { it.label })
+                }
+            }
         }
     }
 }
@@ -336,7 +391,8 @@ fun InteractiveDualBarChartCard(
     secondaryLabel: String,
     secondaryColor: Color,
     points: List<DualChartPoint>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    emptyMessage: String = "Aucune mesure sur la période sélectionnée."
 ) {
     var selectedIdx by remember(points) { mutableStateOf<Int?>(null) }
     val gridColor = UrosnapTheme.extended.cardBorder
@@ -363,57 +419,68 @@ fun InteractiveDualBarChartCard(
     ) {
         val allVals = points.flatMap { listOfNotNull(it.primary, it.secondary) }
         if (allVals.isEmpty() || allVals.all { it <= 0f }) {
-            EmptyChartState()
+            EmptyChartState(emptyMessage)
             return@ChartCardShell
         }
         val maxVal = max(allVals.maxOrNull() ?: 1f, 1f) * 1.15f
+        val maxLabel = maxVal.roundToInt().toString()
+        val midLabel = (maxVal / 2f).roundToInt().toString()
         Column {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(170.dp)
-                    .pointerInput(points) {
-                        detectTapGestures { offset ->
-                            if (points.isNotEmpty()) {
-                                val slot = size.width.toFloat() / points.size.coerceAtLeast(1)
-                                selectedIdx = (offset.x / slot).toInt().coerceIn(0, points.lastIndex)
+            Row(modifier = Modifier.fillMaxWidth().height(165.dp)) {
+                YAxisLabels(maxLabel, midLabel, "0")
+                Canvas(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .pointerInput(points) {
+                            detectTapGestures { offset ->
+                                if (points.isNotEmpty()) {
+                                    val slot = size.width.toFloat() / points.size.coerceAtLeast(1)
+                                    selectedIdx = (offset.x / slot).toInt().coerceIn(0, points.lastIndex)
+                                }
                             }
                         }
+                ) {
+                    val plotH = size.height - 6.dp.toPx()
+                    for (i in 0..2) {
+                        val y = (plotH / 2f) * i
+                        drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
                     }
-            ) {
-                val plotH = size.height - 6.dp.toPx()
-                for (i in 0..2) {
-                    val y = (plotH / 2f) * i
-                    drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
-                }
-                val slotW = size.width / points.size.coerceAtLeast(1)
-                val barW = (slotW * 0.28f).coerceIn(4.dp.toPx(), 16.dp.toPx())
-                val gap = 2.dp.toPx()
+                    val slotW = size.width / points.size.coerceAtLeast(1)
+                    val maxBar = if (points.size == 1) 28.dp.toPx() else 16.dp.toPx()
+                    val barW = (slotW * 0.28f).coerceIn(4.dp.toPx(), maxBar)
+                    val gap = 3.dp.toPx()
 
-                points.forEachIndexed { i, p ->
-                    val cx = slotW * i + slotW / 2f
-                    val alpha = if (selectedIdx == null || selectedIdx == i) 1f else 0.3f
-                    p.primary?.let { v ->
-                        val bh = (v / maxVal).coerceIn(0f, 1f) * plotH
-                        drawRoundRect(
-                            color = primaryColor.copy(alpha = alpha),
-                            topLeft = Offset(cx - barW - gap / 2f, plotH - bh),
-                            size = Size(barW, bh),
-                            cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
-                        )
-                    }
-                    p.secondary?.let { v ->
-                        val bh = (v / maxVal).coerceIn(0f, 1f) * plotH
-                        drawRoundRect(
-                            color = secondaryColor.copy(alpha = alpha),
-                            topLeft = Offset(cx + gap / 2f, plotH - bh),
-                            size = Size(barW, bh),
-                            cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
-                        )
+                    points.forEachIndexed { i, p ->
+                        val cx = slotW * i + slotW / 2f
+                        val alpha = if (selectedIdx == null || selectedIdx == i) 1f else 0.3f
+                        p.primary?.let { v ->
+                            val bh = (v / maxVal).coerceIn(0f, 1f) * plotH
+                            drawRoundRect(
+                                color = primaryColor.copy(alpha = alpha),
+                                topLeft = Offset(cx - barW - gap / 2f, plotH - bh),
+                                size = Size(barW, bh),
+                                cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+                            )
+                        }
+                        p.secondary?.let { v ->
+                            val bh = (v / maxVal).coerceIn(0f, 1f) * plotH
+                            drawRoundRect(
+                                color = secondaryColor.copy(alpha = alpha),
+                                topLeft = Offset(cx + gap / 2f, plotH - bh),
+                                size = Size(barW, bh),
+                                cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+                            )
+                        }
                     }
                 }
             }
-            XAxisLabels(points.map { it.label })
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Spacer(modifier = Modifier.width(38.dp))
+                Box(modifier = Modifier.weight(1f)) {
+                    XAxisLabels(points.map { it.label })
+                }
+            }
         }
     }
 }
@@ -510,6 +577,22 @@ private fun LegendDot(color: Color, label: String) {
 }
 
 @Composable
+private fun YAxisLabels(maxLabel: String, midLabel: String, minLabel: String) {
+    Column(
+        modifier = Modifier
+            .width(38.dp)
+            .fillMaxHeight()
+            .padding(end = 4.dp, bottom = 6.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+        horizontalAlignment = Alignment.End
+    ) {
+        Text(text = maxLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        Text(text = midLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        Text(text = minLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+    }
+}
+
+@Composable
 private fun XAxisLabels(labels: List<String>) {
     if (labels.isEmpty()) return
     val shown = when {
@@ -520,7 +603,7 @@ private fun XAxisLabels(labels: List<String>) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 4.dp, bottom = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = if (shown.size == 1) Arrangement.Center else Arrangement.SpaceBetween
     ) {
         shown.forEach { l ->
             Text(
@@ -539,13 +622,15 @@ private fun EmptyChartState(message: String = "Aucune mesure sur la période sé
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(96.dp),
+            .height(96.dp)
+            .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = message,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
         )
     }
 }

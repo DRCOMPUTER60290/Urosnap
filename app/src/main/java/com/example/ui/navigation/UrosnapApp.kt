@@ -1,5 +1,8 @@
 package com.example.ui.navigation
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -39,11 +42,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,11 +59,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.AppContainer
 import com.example.R
 import com.example.data.UserPreferences
 import com.example.data.VoidingEntry
+import com.example.domain.DuplicateDetector
 import com.example.notifications.ReminderScheduler
 import com.example.ui.assistant.AssistantScreen
 import com.example.ui.assistant.AssistantViewModel
@@ -91,9 +101,12 @@ fun UrosnapApp(
     scannerViewModel: ScannerViewModel,
     assistantViewModel: AssistantViewModel,
     biometricAvailable: Boolean,
+    openQuickAdd: Boolean = false,
+    onQuickAddHandled: () -> Unit = {},
     onRequestBiometric: (onSuccess: () -> Unit) -> Unit
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -108,8 +121,47 @@ fun UrosnapApp(
     var editingEntry by remember { mutableStateOf<VoidingEntry?>(null) }
     var entryToDelete by remember { mutableStateOf<VoidingEntry?>(null) }
 
+    var backgroundedAtMillis by remember { mutableLongStateOf(0L) }
+    val currentPinEnabled by rememberUpdatedState(prefs.pinLockEnabled)
+    val currentDelaySeconds by rememberUpdatedState(prefs.autoLockDelaySeconds)
+    val currentUnlocked by rememberUpdatedState(isUnlocked)
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            val hostActivity = context.findHostActivity()
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    if (currentPinEnabled && currentUnlocked && hostActivity?.isChangingConfigurations != true) {
+                        backgroundedAtMillis = System.currentTimeMillis()
+                    }
+                }
+                Lifecycle.Event.ON_START -> {
+                    if (currentPinEnabled && backgroundedAtMillis > 0L) {
+                        val elapsedMs = System.currentTimeMillis() - backgroundedAtMillis
+                        if (elapsedMs >= currentDelaySeconds * 1000L) {
+                            isUnlocked = false
+                        }
+                        backgroundedAtMillis = 0L
+                    }
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     LaunchedEffect(prefs.demoSeededOnce) {
         container.mictionRepository.seedDemoDataIfFirstLaunch(prefs.demoSeededOnce)
+    }
+
+    LaunchedEffect(openQuickAdd, isUnlocked, prefs.pinLockEnabled) {
+        if (openQuickAdd && (!prefs.pinLockEnabled || isUnlocked)) {
+            showAssistant = false
+            editingEntry = null
+            editorOpen = true
+            onQuickAddHandled()
+        }
     }
 
     fun showToast(msg: String) {
@@ -185,6 +237,7 @@ fun UrosnapApp(
                     )
                     UrosnapTab.SCANNER -> ScannerScreen(
                         viewModel = scannerViewModel,
+                        existingEntries = entries,
                         aiConsentGranted = prefs.aiConsentGranted,
                         onGrantConsent = { scope.launch { container.preferencesRepository.setAiConsent(true) } },
                         onOpenManualEntry = {
@@ -211,13 +264,22 @@ fun UrosnapApp(
                         onSetThemeMode = { scope.launch { container.preferencesRepository.setThemeMode(it) } },
                         onSetTextScale = { scope.launch { container.preferencesRepository.setTextScale(it) } },
                         onSetNightHours = { s, e -> scope.launch { container.preferencesRepository.setNightHours(s, e) } },
+                        onSetLanguage = { lang -> scope.launch { container.preferencesRepository.setAppLanguage(lang) } },
                         onSetAiConsent = { scope.launch { container.preferencesRepository.setAiConsent(it) } },
                         onSetPin = { pin -> scope.launch { container.preferencesRepository.setPin(pin) } },
                         onDisablePin = { scope.launch { container.preferencesRepository.disablePin() } },
+                        onSetAutoLockDelay = { seconds -> scope.launch { container.preferencesRepository.setAutoLockDelaySeconds(seconds) } },
+                        onSetHideInRecents = { hide -> scope.launch { container.preferencesRepository.setHideInRecents(hide) } },
                         onAddReminder = { rule ->
                             scope.launch {
                                 val id = container.mictionRepository.insertReminder(rule)
                                 ReminderScheduler.schedule(context, rule.copy(id = id))
+                            }
+                        },
+                        onUpdateReminder = { rule ->
+                            scope.launch {
+                                container.mictionRepository.updateReminder(rule)
+                                ReminderScheduler.schedule(context, rule)
                             }
                         },
                         onToggleReminder = { rule, enabled ->
@@ -231,6 +293,27 @@ fun UrosnapApp(
                             scope.launch {
                                 ReminderScheduler.cancel(context, rule.id)
                                 container.mictionRepository.deleteReminder(rule.id)
+                            }
+                        },
+                        onImportEntries = { imported, invalidRows ->
+                            scope.launch {
+                                val existingPlusAccepted = entries.toMutableList()
+                                val toInsert = mutableListOf<VoidingEntry>()
+                                var skippedDuplicates = 0
+                                imported.forEach { candidate ->
+                                    if (DuplicateDetector.hasPotentialDuplicate(candidate, existingPlusAccepted) != null) {
+                                        skippedDuplicates++
+                                    } else {
+                                        toInsert += candidate
+                                        existingPlusAccepted += candidate
+                                    }
+                                }
+                                if (toInsert.isNotEmpty()) {
+                                    container.mictionRepository.insertEntries(toInsert)
+                                }
+                                showToast(
+                                    "${toInsert.size} mesure(s) importée(s), $skippedDuplicates doublon(s) ignoré(s), $invalidRows ligne(s) invalide(s)."
+                                )
                             }
                         },
                         onClearDemo = { scope.launch { container.mictionRepository.deleteDemoEntries() } },
@@ -376,4 +459,10 @@ fun UrosnapApp(
             }
         )
     }
+}
+
+private tailrec fun Context.findHostActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findHostActivity()
+    else -> null
 }
