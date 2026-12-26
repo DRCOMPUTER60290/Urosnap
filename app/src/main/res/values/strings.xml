@@ -1,0 +1,129 @@
+<resources>
+    <string name="app_name">Urosnap</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Accueil</string>
+    <string name="nav_catalog">Catalogue</string>
+    <string name="nav_scanner">Scanner</string>
+    <string name="nav_stats">Statistiques</string>
+    <string name="nav_profile">Profil</string>
+
+    <!-- Common -->
+    <string name="value_missing">—</string>
+    <string name="unit_ml">mL</string>
+    <string name="action_save">Enregistrer</string>
+    <string name="action_cancel">Annuler</string>
+    <string name="action_delete">Supprimer</string>
+    <string name="action_edit">Modifier</string>
+    <string name="action_add">Ajouter</string>
+    <string name="action_retry">Réessayer</string>
+    <string name="action_share">Partager</string>
+    <string name="action_confirm">Confirmer</string>
+    <string name="action_close">Fermer</string>
+    <string name="action_back">Retour</string>
+    <string name="medical_disclaimer_short">Outil de suivi personnel — ne remplace pas un avis médical.</string>
+    <string name="demo_banner_title">Données de démonstration affichées</string>
+    <string name="demo_banner_body">Ces mesures sont fournies à titre d’exemple pour découvrir l’application. Effacez-les pour démarrer votre suivi réel.</string>
+    <string name="demo_banner_clear">Effacer les exemples</string>
+
+    <!-- Dashboard -->
+    <string name="dashboard_greeting">Votre suivi du jour</string>
+    <string name="dashboard_subtitle">Vue d’ensemble locale et sécurisée</string>
+    <string name="dashboard_voids_today">Mictions</string>
+    <string name="dashboard_night_voids">Nocturnes</string>
+    <string name="dashboard_total_volume">Total uriné</string>
+    <string name="dashboard_avg_volume">Moy. / miction</string>
+    <string name="dashboard_intake_volume">Boissons</string>
+    <string name="dashboard_avg_pvr">RPM moyen</string>
+    <string name="dashboard_pvr_range">RPM min / max</string>
+    <string name="dashboard_last_void_time">Dernière miction</string>
+    <string name="dashboard_leaks">Fuites déclarées</string>
+    <string name="dashboard_last_entry">Dernière mesure enregistrée</string>
+    <string name="dashboard_quick_scan">Scanner une mesure</string>
+    <string name="dashboard_quick_manual">Saisie manuelle</string>
+    <string name="dashboard_quick_assistant">Assistant Gemini</string>
+    <string name="dashboard_legend_missing">« — » = non mesuré · « 0 mL » = valeur mesurée à zéro</string>
+    <string name="dashboard_empty_today">Aucune mesure aujourd’hui</string>
+    <string name="dashboard_empty_today_hint">Scannez une fiche ou ajoutez une miction manuellement.</string>
+
+    <!-- Catalog -->
+    <string name="catalog_title">Catalogue mictionnel</string>
+    <string name="catalog_search_hint">Rechercher une note, boisson, date…</string>
+    <string name="catalog_view_cards">Cartes</string>
+    <string name="catalog_view_table">Tableau</string>
+    <string name="catalog_duplicate_warning">Doublon possible détecté</string>
+    <string name="catalog_empty">Aucune mesure ne correspond à votre recherche.</string>
+    <string name="col_date">Date</string>
+    <string name="col_time">Heure</string>
+    <string name="col_intake">Liquide (mL)</string>
+    <string name="col_drink_type">Boisson</string>
+    <string name="col_voided">Uriné (mL)</string>
+    <string name="col_pvr">RPM (mL)</string>
+    <string name="col_catheter">Sondage (mL)</string>
+    <string name="col_urgency">Urgence</string>
+    <string name="col_leak">Fuite</string>
+    <string name="col_pain">Douleur</string>
+    <string name="col_notes">Observations</string>
+
+    <!-- Scanner -->
+    <string name="scanner_title">Scanner intelligent</string>
+    <string name="scanner_consent_title">Analyse par Google Gemini</string>
+    <string name="scanner_consent_body">Pour transcrire votre document ou poche graduée, la photo (débarrassée de ses métadonnées EXIF) sera transmise à Google Gemini via Firebase AI Logic.\n\nLa photographie est supprimée automatiquement et définitivement de votre téléphone après l’analyse. Aucune donnée personnelle nominative n’est envoyée et aucun diagnostic n’est effectué.</string>
+    <string name="scanner_consent_accept">J’autorise l’analyse photo</string>
+    <string name="scanner_consent_decline">Continuer en saisie manuelle</string>
+    <string name="scanner_take_photo">Prendre une photo</string>
+    <string name="scanner_pick_gallery">Importer depuis la galerie</string>
+    <string name="scanner_analyzing">Analyse Gemini en cours…</string>
+    <string name="scanner_photo_deleted">Photo temporaire supprimée de l’appareil</string>
+    <string name="scanner_review_title">Vérifier et valider</string>
+    <string name="scanner_uncertain_badge">À vérifier</string>
+    <string name="scanner_graduated_warning">Récipient/poche graduée détecté : veuillez vérifier et confirmer manuellement le niveau de liquide.</string>
+    <string name="scanner_graduated_confirm">Je confirme avoir vérifié le volume lu</string>
+    <string name="scanner_save_selected">Enregistrer la sélection</string>
+
+    <!-- Stats -->
+    <string name="stats_title">Graphiques &amp; statistiques</string>
+    <string name="stats_compare">Comparer à la période précédente</string>
+    <string name="stats_measures_count">%1$d mesure(s)</string>
+    <string name="period_today">Aujourd’hui</string>
+    <string name="period_3d">3 jours</string>
+    <string name="period_7d">7 jours</string>
+    <string name="period_14d">14 jours</string>
+    <string name="period_30d">30 jours</string>
+    <string name="period_90d">90 jours</string>
+    <string name="period_1y">1 an</string>
+    <string name="period_custom">Personnalisée</string>
+
+    <!-- Assistant -->
+    <string name="assistant_title">Assistant Gemini</string>
+    <string name="assistant_subtitle">Analyse basée uniquement sur vos mesures locales</string>
+    <string name="assistant_disclaimer">Ne pose pas de diagnostic ni de prescription médicale.</string>
+    <string name="assistant_input_hint">Posez une question sur vos mesures…</string>
+    <string name="assistant_send">Envoyer</string>
+    <string name="assistant_empty_title">Interrogez votre suivi</string>
+    <string name="assistant_empty_body">Choisissez une question rapide ou écrivez la vôtre. Seules vos statistiques calculées localement sont transmises.</string>
+
+    <!-- Profile -->
+    <string name="profile_title">Profil &amp; réglages</string>
+    <string name="profile_patient_section">Identité patient (optionnelle pour PDF)</string>
+    <string name="profile_reports_section">Rapports médicaux &amp; export</string>
+    <string name="profile_export_pdf">Générer le rapport PDF urologue</string>
+    <string name="profile_export_csv">Exporter en CSV (Excel)</string>
+    <string name="profile_reminders_section">Rappels personnalisables</string>
+    <string name="profile_appearance_section">Apparence &amp; accessibilité</string>
+    <string name="profile_security_section">Confidentialité &amp; sécurité (RGPD)</string>
+    <string name="profile_pin_lock">Verrouillage code PIN / empreinte</string>
+    <string name="profile_ai_consent">Autorisation d’analyse Gemini</string>
+    <string name="profile_privacy_policy">Politique de confidentialité</string>
+    <string name="profile_delete_all">Supprimer toutes mes données</string>
+
+    <!-- Notifications -->
+    <string name="notif_channel_name">Rappels Urosnap</string>
+    <string name="notif_channel_desc">Notifications de suivi mictionnel configurées librement par l’utilisateur</string>
+
+    <!-- Lock -->
+    <string name="lock_title">Urosnap est verrouillé</string>
+    <string name="lock_subtitle">Saisissez votre code PIN à 4 chiffres ou utilisez votre empreinte</string>
+    <string name="lock_biometric_btn">Déverrouiller par empreinte</string>
+    <string name="lock_pin_error">Code PIN incorrect</string>
+</resources>

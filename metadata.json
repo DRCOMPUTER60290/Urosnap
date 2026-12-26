@@ -1,0 +1,6 @@
+{
+  "name": "Urosnap",
+  "description": "Application de suivi mictionnel intelligent avec analyse photo Gemini, stockage local sécurisé, graphiques et rapports médicaux PDF/CSV.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
